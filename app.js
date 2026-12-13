@@ -1,0 +1,1792 @@
+(function () {
+  const PASS_KEY = 'japan_photo_map_pass_v1';
+  let deferredInstallPrompt = null;
+
+  // Register Service Worker for Android PWA install & offline support
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    });
+  }
+
+  // Handle Android Chrome "Add to Home Screen" install prompt
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    const btn = document.getElementById('btn-pwa-install');
+    if (btn) btn.classList.remove('hidden');
+  });
+
+  window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    const btn = document.getElementById('btn-pwa-install');
+    if (btn) btn.classList.add('hidden');
+  });
+
+  function b64ToBytes(b64) {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  }
+
+  async function decryptPayload(encObj, passphrase) {
+    const enc = new TextEncoder();
+    const keyMaterial = await crypto.subtle.importKey(
+      'raw',
+      enc.encode(passphrase),
+      { name: 'PBKDF2' },
+      false,
+      ['deriveKey']
+    );
+    const key = await crypto.subtle.deriveKey(
+      {
+        name: 'PBKDF2',
+        salt: b64ToBytes(encObj.salt),
+        iterations: encObj.iter || 200000,
+        hash: 'SHA-256'
+      },
+      keyMaterial,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['decrypt']
+    );
+    const plainBuf = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: b64ToBytes(encObj.iv) },
+      key,
+      b64ToBytes(encObj.ct)
+    );
+    return JSON.parse(new TextDecoder().decode(plainBuf));
+  }
+
+  let appBooted = false;
+  function bootApp(PAYLOAD) {
+    if (appBooted) return;
+    appBooted = true;
+    const lockScreen = document.getElementById('lock-screen');
+    if (lockScreen) lockScreen.classList.add('hidden');
+
+    const installBtn = document.getElementById('btn-pwa-install');
+    if (installBtn) {
+      installBtn.addEventListener('click', async () => {
+        if (!deferredInstallPrompt) return;
+        deferredInstallPrompt.prompt();
+        try { await deferredInstallPrompt.userChoice; } catch (e) {}
+        deferredInstallPrompt = null;
+        installBtn.classList.add('hidden');
+      });
+    }
+
+    const lockBtn = document.getElementById('btn-lock-app');
+    if (lockBtn) {
+      lockBtn.addEventListener('click', () => {
+        try { localStorage.removeItem(PASS_KEY); } catch (e) {}
+        location.reload();
+      });
+    }
+
+      const STORAGE_KEY = 'japan_photo_box_v5';
+      const PHOTO_BASE_URL = 'https://photos.google.com/link/photo?key=';
+      const PHOTO_URL_SUFFIX = PAYLOAD.photoUrlSuffix || '';
+
+      const ALL_PREFECTURES = [
+        '北海道', '青森県', '岩手県', '宮城県', '秋田県', '山形県', '福島県',
+        '茨城県', '栃木県', '群馬県', '埼玉県', '千葉県', '東京都', '神奈川県',
+        '新潟県', '富山県', '石川県', '福井県', '山梨県', '長野県', '岐阜県',
+        '静岡県', '愛知県', '三重県', '滋賀県', '京都府', '大阪府', '兵庫県',
+        '奈良県', '和歌山県', '鳥取県', '島根県', '岡山県', '広島県', '山口県',
+        '徳島県', '香川県', '愛媛県', '高知県', '福岡県', '佐賀県', '長崎県',
+        '熊本県', '大分県', '宮崎県', '鹿児島県', '沖縄県'
+      ];
+
+      const REGION_ORDER = ['北海道', '東北', '関東', '中部', '近畿', '中国', '四国', '九州・沖縄'];
+
+      const REGION_MAP = {
+        '北海道': '北海道',
+        '青森県': '東北', '岩手県': '東北', '宮城県': '東北', '秋田県': '東北', '山形県': '東北', '福島県': '東北',
+        '茨城県': '関東', '栃木県': '関東', '群馬県': '関東', '埼玉県': '関東', '千葉県': '関東', '東京都': '関東', '神奈川県': '関東',
+        '新潟県': '中部', '富山県': '中部', '石川県': '中部', '福井県': '中部', '山梨県': '中部', '長野県': '中部', '岐阜県': '中部', '静岡県': '中部', '愛知県': '中部',
+        '三重県': '近畿', '滋賀県': '近畿', '京都府': '近畿', '大阪府': '近畿', '兵庫県': '近畿', '奈良県': '近畿', '和歌山県': '近畿',
+        '鳥取県': '中国', '島根県': '中国', '岡山県': '中国', '広島県': '中国', '山口県': '中国',
+        '徳島県': '四国', '香川県': '四国', '愛媛県': '四国', '高知県': '四国',
+        '福岡県': '九州・沖縄', '佐賀県': '九州・沖縄', '長崎県': '九州・沖縄', '熊本県': '九州・沖縄', '大分県': '九州・沖縄', '宮崎県': '九州・沖縄', '鹿児島県': '九州・沖縄', '沖縄県': '九州・沖縄'
+      };
+
+      const UNKNOWN_AND_OVERSEAS_ALBUMS = PAYLOAD.unknownAndOverseasAlbums || [];
+
+      const PREF_ALBUMS = PAYLOAD.prefAlbums || {};
+
+      function getAlbumTotalCount(pref) {
+        const a = PREF_ALBUMS[pref];
+        if (!a) return 0;
+        let total = a.count || 0;
+        if (Array.isArray(a.extras)) {
+          for (const ex of a.extras) total += (ex.count || 0);
+        }
+        return total;
+      }
+
+      const TOTAL_DOMESTIC_ALBUM_PHOTOS = ALL_PREFECTURES.reduce((sum, p) => sum + getAlbumTotalCount(p), 0);
+
+      const RAW_INITIAL_PHOTOS = PAYLOAD.rawInitialPhotos || [];
+
+      function todayStr() {
+        const now = new Date();
+        const jst = new Date(now.getTime() + 9 * 60 * 60 * 1000);
+        return jst.toISOString().slice(0, 10);
+      }
+
+      function toJstParts(isoString) {
+        const d = new Date(isoString);
+        if (isNaN(d.getTime())) {
+          return { dateStr: String(isoString || '').slice(0, 10), timeStr: '', year: String(isoString || '').slice(0, 4) };
+        }
+        const jst = new Date(d.getTime() + 9 * 60 * 60 * 1000);
+        const y = jst.getUTCFullYear();
+        const m = String(jst.getUTCMonth() + 1).padStart(2, '0');
+        const day = String(jst.getUTCDate()).padStart(2, '0');
+        const hh = String(jst.getUTCHours()).padStart(2, '0');
+        const mm = String(jst.getUTCMinutes()).padStart(2, '0');
+        return { dateStr: `${y}-${m}-${day}`, timeStr: `${hh}:${mm}`, year: String(y) };
+      }
+
+      function buildInitialPhotos() {
+        return RAW_INITIAL_PHOTOS.map((item) => {
+          const { dateStr, timeStr } = toJstParts(item.time);
+          return {
+            id: item.id,
+            pref: item.pref,
+            city: item.city,
+            spot: item.spot,
+            rawLoc: item.rawLoc,
+            date: dateStr,
+            timeStr: timeStr,
+            url: PHOTO_BASE_URL + item.id + PHOTO_URL_SUFFIX,
+            memo: '',
+            thumb: ''
+          };
+        });
+      }
+
+      function loadPhotos() {
+        try {
+          const saved = localStorage.getItem(STORAGE_KEY);
+          if (saved) {
+            const parsed = JSON.parse(saved);
+            if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+          }
+        } catch (e) {
+          // ignore storage read errors
+        }
+        return buildInitialPhotos();
+      }
+
+      function savePhotos() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state.photos));
+          return true;
+        } catch (e) {
+          showToast('保存容量の上限に達しました。JSON保存でバックアップしてください');
+          return false;
+        }
+      }
+
+      const state = {
+        photos: loadPhotos(),
+        activeTab: 'map',
+        selectedPref: '東京都',
+        selectedDateFilter: null,
+        selectedCityFilter: null,
+        searchQuery: '',
+        yearFilter: 'all',
+        repeatOnly: false,
+        colorMode: 'album', // 'album' | 'visits'
+        boxSort: 'album',
+        showEmptyBoxes: false,
+        topoData: null,
+        mapZoom: null,
+        svgSelection: null,
+        mainPathGen: null,
+        okinawaPathGen: null,
+        latestPrefStats: null,
+        viewerList: [],
+        viewerIndex: 0
+      };
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function formatJpDate(dateStr) {
+        if (!dateStr) return '日付不明';
+        const parts = dateStr.split('-');
+        if (parts.length !== 3) return dateStr;
+        return `${parts[0]}年${Number(parts[1])}月${Number(parts[2])}日`;
+      }
+
+      function formatShortDate(dateStr) {
+        if (!dateStr) return '';
+        const parts = dateStr.split('-');
+        if (parts.length !== 3) return dateStr;
+        return `${parts[0]}/${Number(parts[1])}/${Number(parts[2])}`;
+      }
+
+      function showToast(msg) {
+        const el = document.getElementById('toast');
+        el.textContent = msg;
+        el.classList.remove('hidden');
+        clearTimeout(showToast._timer);
+        showToast._timer = setTimeout(() => {
+          el.classList.add('hidden');
+        }, 3000);
+      }
+
+      function isFilterActive() {
+        return Boolean(state.searchQuery.trim() || state.yearFilter !== 'all' || state.repeatOnly);
+      }
+
+      function getFilteredPhotos() {
+        const q = state.searchQuery.trim().toLowerCase();
+        return state.photos.filter((p) => {
+          if (state.yearFilter !== 'all' && (!p.date || !p.date.startsWith(state.yearFilter))) {
+            return false;
+          }
+          if (q) {
+            const hay = `${p.pref} ${p.city} ${p.spot} ${p.memo} ${p.date}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+      }
+
+      function buildPrefStats(photos) {
+        const map = {};
+        for (const pref of ALL_PREFECTURES) {
+          map[pref] = {
+            pref,
+            photos: [],
+            datesSet: new Set(),
+            cities: {},
+            albumCount: getAlbumTotalCount(pref)
+          };
+        }
+        const unknown = [];
+        for (const p of photos) {
+          if (!p.pref || p.pref === '場所不明' || !map[p.pref]) {
+            unknown.push(p);
+            continue;
+          }
+          const entry = map[p.pref];
+          entry.photos.push(p);
+          if (p.date) entry.datesSet.add(p.date);
+          const cityKey = p.city || p.spot || 'その他';
+          if (!entry.cities[cityKey]) {
+            entry.cities[cityKey] = { name: cityKey, count: 0, datesSet: new Set() };
+          }
+          entry.cities[cityKey].count += 1;
+          if (p.date) entry.cities[cityKey].datesSet.add(p.date);
+        }
+
+        for (const pref of ALL_PREFECTURES) {
+          const entry = map[pref];
+          entry.photos.sort((a, b) => (b.date + (b.timeStr || '')).localeCompare(a.date + (a.timeStr || '')));
+          entry.dates = Array.from(entry.datesSet).sort((a, b) => b.localeCompare(a));
+          entry.visitCount = entry.dates.length;
+          entry.isRepeat = entry.visitCount >= 2;
+          entry.displayCount = isFilterActive() ? entry.photos.length : Math.max(entry.albumCount, entry.photos.length);
+          entry.repeatCities = Object.values(entry.cities)
+            .map((c) => ({ name: c.name, count: c.count, dates: Array.from(c.datesSet).sort((a, b) => b.localeCompare(a)) }))
+            .filter((c) => c.dates.length >= 2)
+            .sort((a, b) => b.dates.length - a.dates.length);
+        }
+
+        return { prefStats: map, unknownPhotos: unknown };
+      }
+
+      function populateYearFilter() {
+        const select = document.getElementById('year-filter');
+        const current = select.value || 'all';
+        const years = Array.from(new Set(state.photos.map((p) => (p.date || '').slice(0, 4)).filter(Boolean)))
+          .sort((a, b) => b.localeCompare(a));
+        select.innerHTML = '<option value="all">すべての年</option>' +
+          years.map((y) => `<option value="${y}">${y}年</option>`).join('');
+        select.value = years.includes(current) ? current : 'all';
+        state.yearFilter = select.value;
+      }
+
+      function populatePrefSelect() {
+        const select = document.getElementById('field-pref');
+        select.innerHTML = '<option value="場所不明">場所不明（未整理ボックス）</option>' +
+          ALL_PREFECTURES.map((p) => `<option value="${p}">${p}</option>`).join('');
+      }
+
+      function getPrefColor(stat) {
+        if (!stat || stat.photos.length === 0) return '#e2e8f0';
+        if (state.repeatOnly && !stat.isRepeat) return '#e2e8f0';
+
+        if (state.colorMode === 'visits') {
+          const v = stat.visitCount;
+          if (v >= 5) return '#c2410c';
+          if (v >= 3) return '#ea580c';
+          if (v >= 2) return '#fb923c';
+          return '#fed7aa';
+        }
+
+        // 'album' mode: use real album count when unfiltered, or filtered record count when filtering
+        const n = stat.displayCount;
+        if (isFilterActive()) {
+          if (n >= 10) return '#3730a3';
+          if (n >= 4) return '#6366f1';
+          return '#a5b4fc';
+        }
+        if (n >= 50) return '#3730a3';
+        if (n >= 20) return '#6366f1';
+        return '#a5b4fc';
+      }
+
+      function renderLegend() {
+        const el = document.getElementById('map-legend');
+        if (state.colorMode === 'visits') {
+          el.innerHTML = `
+            <span class="font-semibold text-slate-700">訪問回数:</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-slate-200 border border-slate-300"></span>未訪問</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm" style="background:#fed7aa"></span>1回</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm" style="background:#fb923c"></span>2回</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm" style="background:#ea580c"></span>3〜4回</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm" style="background:#c2410c"></span>5回以上</span>
+          `;
+        } else {
+          const labels = isFilterActive() ? ['1〜3件', '4〜9件', '10件以上'] : ['1〜19枚', '20〜49枚', '50枚以上'];
+          el.innerHTML = `
+            <span class="font-semibold text-slate-700">${isFilterActive() ? '一致件数:' : 'アルバム枚数:'}</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-slate-200 border border-slate-300"></span>未訪問</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm" style="background:#a5b4fc"></span>${labels[0]}</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm" style="background:#6366f1"></span>${labels[1]}</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm" style="background:#3730a3"></span>${labels[2]}</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-orange-500"></span>リピート</span>
+          `;
+        }
+
+        document.querySelectorAll('.color-mode-btn').forEach((btn) => {
+          const active = btn.dataset.colorMode === state.colorMode;
+          btn.className = 'color-mode-btn px-2.5 py-1 rounded-lg transition ' +
+            (active ? 'bg-indigo-600 text-white font-semibold shadow-sm' : 'text-slate-600 hover:text-slate-900 font-medium');
+        });
+      }
+
+      const EMBEDDED_JAPAN_GEO = window.EMBEDDED_JAPAN_GEO;
+
+      function initMap() {
+        const loading = document.getElementById('map-loading');
+        const errBox = document.getElementById('map-error');
+        try {
+          state.topoData = EMBEDDED_JAPAN_GEO;
+          loading.classList.add('hidden');
+          errBox.classList.add('hidden');
+          drawJapanMap(state.latestPrefStats);
+        } catch (e) {
+          loading.classList.add('hidden');
+          errBox.classList.remove('hidden');
+          if (window.lucide) lucide.createIcons({ nodes: [errBox] });
+        }
+      }
+
+      function selectPrefecture(pref, shouldScrollOnMobile = false) {
+        state.selectedPref = pref;
+        state.selectedDateFilter = null;
+        state.selectedCityFilter = null;
+        renderAll();
+        if (shouldScrollOnMobile && window.innerWidth < 1024) {
+          const panel = document.getElementById('pref-box-panel');
+          if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }
+
+      function attachPrefInteraction(selection, container, tooltip) {
+        selection
+          .on('mouseenter', function (event, d) {
+            const name = d.properties.nam_ja;
+            const prefStats = state.latestPrefStats || {};
+            const st = prefStats[name];
+            const albumCount = st ? st.albumCount : 0;
+            const recCount = st ? st.photos.length : 0;
+            const visits = st ? st.visitCount : 0;
+            const latest = st && st.dates.length ? formatJpDate(st.dates[0]) : '未訪問';
+            tooltip.innerHTML = `
+              <div class="font-bold text-sm mb-0.5">${escapeHtml(name)}</div>
+              <div class="text-slate-200">${albumCount > 0 ? `アルバム <span class="font-semibold text-white">${albumCount}枚</span> / ` : ''}記録 <span class="font-semibold text-white">${recCount}件</span></div>
+              <div class="text-slate-300 text-[11px] mt-0.5">訪問: ${visits}回 ・ 最新: ${escapeHtml(latest)}</div>
+              ${st && st.isRepeat ? '<div class="mt-1 inline-block px-1.5 py-0.5 rounded bg-orange-500 text-white text-[10px] font-bold">リピート訪問</div>' : ''}
+            `;
+            tooltip.classList.remove('hidden');
+          })
+          .on('mousemove', function (event) {
+            const rect = container.getBoundingClientRect();
+            const x = event.clientX - rect.left + 14;
+            const y = event.clientY - rect.top - 10;
+            tooltip.style.left = Math.min(Math.max(8, x), rect.width - 235) + 'px';
+            tooltip.style.top = Math.max(8, y) + 'px';
+          })
+          .on('mouseleave', function () {
+            tooltip.classList.add('hidden');
+          })
+          .on('click', function (event, d) {
+            event.stopPropagation();
+            selectPrefecture(d.properties.nam_ja, true);
+          });
+      }
+
+      function getMainPolygonCentroid(feature, pathGen) {
+        if (feature && feature.geometry && feature.geometry.type === 'MultiPolygon') {
+          let bestCoords = null;
+          let bestArea = -1;
+          for (const polyCoords of feature.geometry.coordinates) {
+            const polyFeature = { type: 'Feature', geometry: { type: 'Polygon', coordinates: polyCoords } };
+            const area = pathGen.area(polyFeature);
+            if (area > bestArea) {
+              bestArea = area;
+              bestCoords = polyCoords;
+            }
+          }
+          if (bestCoords) {
+            return pathGen.centroid({ type: 'Feature', geometry: { type: 'Polygon', coordinates: bestCoords } });
+          }
+        }
+        return pathGen.centroid(feature);
+      }
+
+      function drawJapanMap(prefStatsInput) {
+        if (!state.topoData) return;
+        const prefStats = prefStatsInput || state.latestPrefStats || buildPrefStats(getFilteredPhotos()).prefStats;
+        const container = document.getElementById('map-wrapper');
+        const width = container.clientWidth || 640;
+        const height = container.clientHeight || 500;
+        const svg = d3.select('#japan-map-svg');
+        svg.selectAll('*').remove();
+        svg.attr('viewBox', `0 0 ${width} ${height}`);
+
+        const geo = state.topoData;
+        const mainFeatures = geo.features.filter((f) => f.properties.nam_ja !== '沖縄県');
+        const okinawaFeature = geo.features.find((f) => f.properties.nam_ja === '沖縄県');
+
+        // Fit camera to main Japanese archipelago (Kyushu to Hokkaido), excluding remote Pacific islands
+        const mainFitBounds = {
+          type: 'Feature',
+          geometry: {
+            type: 'LineString',
+            coordinates: [[128.8, 30.8], [145.9, 45.6]]
+          }
+        };
+        const padTop = 42;
+        const padBottom = 46;
+        const padSide = width < 500 ? 12 : 24;
+        const mainProjection = d3.geoMercator().fitExtent([[padSide, padTop], [width - padSide, height - padBottom]], mainFitBounds);
+        const mainPath = d3.geoPath().projection(mainProjection);
+        state.mainPathGen = mainPath;
+
+        const g = svg.append('g').attr('class', 'map-group');
+        const tooltip = document.getElementById('map-tooltip');
+
+        const mainPaths = g.selectAll('path.pref-path')
+          .data(mainFeatures)
+          .enter()
+          .append('path')
+          .attr('class', (d) => 'pref-path' + (d.properties.nam_ja === state.selectedPref ? ' pref-selected' : ''))
+          .attr('d', mainPath)
+          .attr('fill', (d) => getPrefColor(prefStats[d.properties.nam_ja]))
+          .attr('stroke', '#ffffff')
+          .attr('stroke-width', 0.85);
+
+        attachPrefInteraction(mainPaths, container, tooltip);
+
+        // Okinawa Inset Box (Top-Left open Sea of Japan area)
+        if (okinawaFeature) {
+          const insetW = width < 480 ? 86 : 114;
+          const insetH = width < 480 ? 70 : 88;
+          const insetX = 12;
+          const insetY = 46;
+
+          const okinawaFitBounds = {
+            type: 'Feature',
+            geometry: {
+              type: 'LineString',
+              coordinates: [[123.5, 24.1], [128.5, 27.1]]
+            }
+          };
+          const okinawaProj = d3.geoMercator().fitExtent(
+            [[insetX + 8, insetY + 18], [insetX + insetW - 8, insetY + insetH - 8]],
+            okinawaFitBounds
+          );
+          const okinawaPath = d3.geoPath().projection(okinawaProj);
+          state.okinawaPathGen = okinawaPath;
+
+          const insetG = svg.append('g').attr('class', 'okinawa-inset');
+          insetG.append('rect')
+            .attr('x', insetX)
+            .attr('y', insetY)
+            .attr('width', insetW)
+            .attr('height', insetH)
+            .attr('rx', 12)
+            .attr('fill', 'rgba(255,255,255,0.82)')
+            .attr('stroke', '#cbd5e1')
+            .attr('stroke-width', 1)
+            .attr('stroke-dasharray', '3,2')
+            .style('cursor', 'pointer')
+            .on('click', () => selectPrefecture('沖縄県', true));
+
+          insetG.append('text')
+            .attr('x', insetX + 8)
+            .attr('y', insetY + 14)
+            .attr('font-size', '10px')
+            .attr('font-weight', '600')
+            .attr('fill', '#64748b')
+            .style('pointer-events', 'none')
+            .text('沖縄県');
+
+          const okPath = insetG.selectAll('path.pref-path')
+            .data([okinawaFeature])
+            .enter()
+            .append('path')
+            .attr('class', (d) => 'pref-path' + (d.properties.nam_ja === state.selectedPref ? ' pref-selected' : ''))
+            .attr('d', okinawaPath)
+            .attr('fill', (d) => getPrefColor(prefStats[d.properties.nam_ja]))
+            .attr('stroke', '#ffffff')
+            .attr('stroke-width', 0.8);
+
+          attachPrefInteraction(okPath, container, tooltip);
+        }
+
+        const zoom = d3.zoom()
+          .scaleExtent([1, 7])
+          .filter((event) => {
+            // Preserve 1-finger vertical page scroll on touch devices when not zoomed in
+            if (event.type === 'touchstart' && event.touches && event.touches.length < 2) {
+              const t = d3.zoomTransform(svg.node());
+              return t.k > 1.05;
+            }
+            return !event.ctrlKey && !event.button;
+          })
+          .on('zoom', (event) => {
+            g.attr('transform', event.transform);
+          });
+
+        svg.call(zoom);
+        state.mapZoom = zoom;
+        state.svgSelection = svg;
+
+        updateMapDots(prefStats);
+      }
+
+      function updateMapDots(prefStats) {
+        if (!state.svgSelection || !state.topoData || !state.mainPathGen) return;
+        const svg = state.svgSelection;
+        const g = svg.select('g.map-group');
+        g.selectAll('circle.visit-dot').remove();
+
+        const mainFeatures = state.topoData.features.filter((f) => f.properties.nam_ja !== '沖縄県');
+        const visitedMain = mainFeatures.filter((f) => {
+          const st = prefStats[f.properties.nam_ja];
+          if (!st || st.photos.length === 0) return false;
+          if (state.repeatOnly && !st.isRepeat) return false;
+          return true;
+        });
+
+        g.selectAll('circle.visit-dot')
+          .data(visitedMain)
+          .enter()
+          .append('circle')
+          .attr('class', 'visit-dot pointer-events-none')
+          .attr('cx', (d) => getMainPolygonCentroid(d, state.mainPathGen)[0])
+          .attr('cy', (d) => getMainPolygonCentroid(d, state.mainPathGen)[1])
+          .attr('r', (d) => (prefStats[d.properties.nam_ja].isRepeat ? 4.8 : 3))
+          .attr('fill', (d) => (prefStats[d.properties.nam_ja].isRepeat ? '#f97316' : '#ffffff'))
+          .attr('stroke', (d) => (prefStats[d.properties.nam_ja].isRepeat ? '#ffffff' : '#312e81'))
+          .attr('stroke-width', 1.4);
+
+        const insetG = svg.select('g.okinawa-inset');
+        if (!insetG.empty() && state.okinawaPathGen) {
+          insetG.selectAll('circle.visit-dot').remove();
+          const okFeat = state.topoData.features.find((f) => f.properties.nam_ja === '沖縄県');
+          const st = okFeat ? prefStats['沖縄県'] : null;
+          if (okFeat && st && st.photos.length > 0 && (!state.repeatOnly || st.isRepeat)) {
+            const [cx, cy] = getMainPolygonCentroid(okFeat, state.okinawaPathGen);
+            insetG.append('circle')
+              .attr('class', 'visit-dot pointer-events-none')
+              .attr('cx', cx)
+              .attr('cy', cy)
+              .attr('r', st.isRepeat ? 4.5 : 3)
+              .attr('fill', st.isRepeat ? '#f97316' : '#ffffff')
+              .attr('stroke', st.isRepeat ? '#ffffff' : '#312e81')
+              .attr('stroke-width', 1.4);
+          }
+        }
+      }
+
+      function updateMapColors(prefStats) {
+        if (!state.svgSelection || !state.topoData) return;
+        const svg = state.svgSelection;
+        svg.selectAll('path.pref-path')
+          .attr('class', (d) => 'pref-path' + (d.properties.nam_ja === state.selectedPref ? ' pref-selected' : ''))
+          .attr('fill', (d) => getPrefColor(prefStats[d.properties.nam_ja]));
+        updateMapDots(prefStats);
+      }
+
+      function renderQuickPills(prefStats) {
+        const container = document.getElementById('quick-pref-pills');
+        const visited = ALL_PREFECTURES
+          .map((p) => prefStats[p])
+          .filter((st) => st.photos.length > 0 && (!state.repeatOnly || st.isRepeat))
+          .sort((a, b) => b.displayCount - a.displayCount);
+
+        if (visited.length === 0) {
+          container.innerHTML = '<span class="text-xs text-slate-400">条件に一致する都道府県がありません</span>';
+          return;
+        }
+        container.innerHTML = visited.map((st) => {
+          const active = st.pref === state.selectedPref;
+          const shortPref = st.pref.replace(/[都府県]$/, '');
+          return `
+            <button type="button" data-jump-pref="${escapeHtml(st.pref)}" class="shrink-0 px-2.5 py-1 rounded-full text-xs font-medium transition inline-flex items-center gap-1 border ${
+              active
+                ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300 hover:text-indigo-700'
+            }">
+              ${st.isRepeat ? `<span class="w-1.5 h-1.5 rounded-full ${active ? 'bg-orange-300' : 'bg-orange-500'}"></span>` : ''}
+              <span>${escapeHtml(shortPref)}</span>
+              <span class="${active ? 'text-indigo-200' : 'text-slate-400'} text-[11px]">${st.displayCount}</span>
+            </button>
+          `;
+        }).join('');
+
+        const activePill = container.querySelector(`[data-jump-pref="${CSS.escape ? CSS.escape(state.selectedPref) : state.selectedPref}"]`);
+        if (activePill && activePill.scrollIntoView) {
+          activePill.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+        }
+      }
+
+      function renderSelectedBox(prefStats) {
+        const st = prefStats[state.selectedPref] || {
+          pref: state.selectedPref, photos: [], dates: [], visitCount: 0,
+          isRepeat: false, repeatCities: [], albumCount: getAlbumTotalCount(state.selectedPref)
+        };
+        const headerEl = document.getElementById('box-header');
+        const timelineWrap = document.getElementById('box-timeline-wrap');
+        const listEl = document.getElementById('box-photos-list');
+        const prefAlbum = PREF_ALBUMS[st.pref];
+        const albumTotal = st.albumCount;
+
+        headerEl.innerHTML = `
+          <div class="space-y-3">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px] font-semibold">${escapeHtml(REGION_MAP[st.pref] || '日本')}</span>
+                  <h2 class="text-lg font-bold text-slate-900">${escapeHtml(st.pref)}</h2>
+                  ${st.isRepeat ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-orange-100 text-orange-700 text-[11px] font-bold"><i data-lucide="repeat" class="w-3 h-3"></i>${st.visitCount}回訪問</span>` : (st.visitCount === 1 ? `<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px] font-semibold">1回訪問</span>` : '')}
+                </div>
+                <p class="text-xs text-slate-500 mt-1">
+                  ${albumTotal > 0 ? `Googleフォト全<strong class="text-slate-700 mx-0.5">${albumTotal}</strong>枚 ・ ` : ''}記録スポット <strong class="text-slate-700">${st.photos.length}</strong>件${st.dates.length ? ` ・ 最新 ${escapeHtml(formatShortDate(st.dates[0]))}` : ''}
+                </p>
+              </div>
+              <button type="button" data-add-to-pref="${escapeHtml(st.pref)}" class="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-indigo-700 transition" title="${escapeHtml(st.pref)}に写真を追加">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                追加
+              </button>
+            </div>
+
+            ${prefAlbum ? `
+              <div class="space-y-1.5">
+                <a href="${escapeHtml(prefAlbum.url)}" target="_blank" rel="noopener noreferrer" class="w-full inline-flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold shadow-sm transition">
+                  <span class="inline-flex items-center gap-2 min-w-0">
+                    <i data-lucide="images" class="w-4 h-4 shrink-0"></i>
+                    <span class="truncate">Googleフォトでアルバムを開く（${prefAlbum.count}枚）</span>
+                  </span>
+                  <i data-lucide="external-link" class="w-3.5 h-3.5 opacity-80 shrink-0"></i>
+                </a>
+                ${Array.isArray(prefAlbum.extras) && prefAlbum.extras.length > 0 ? `
+                  <div class="flex flex-wrap gap-1.5">
+                    ${prefAlbum.extras.map((ex) => `
+                      <a href="${escapeHtml(ex.url)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/80 text-[11px] font-semibold transition max-w-full">
+                        <i data-lucide="folder-plus" class="w-3 h-3 shrink-0"></i>
+                        <span class="truncate">${escapeHtml(ex.label)}（${ex.count}枚）</span>
+                        <i data-lucide="external-link" class="w-3 h-3 opacity-70 shrink-0"></i>
+                      </a>
+                    `).join('')}
+                  </div>
+                ` : ''}
+              </div>
+            ` : (st.photos.length > 0 ? `
+              <button type="button" data-open-album="${escapeHtml(st.pref)}" class="w-full inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold shadow-sm transition">
+                <i data-lucide="gallery-horizontal" class="w-4 h-4"></i>
+                <span>記録をスライドで見る</span>
+              </button>
+            ` : '')}
+          </div>
+        `;
+
+        // Compact Horizontal Timeline + Clickable Repeat City Filter
+        if (st.dates.length > 0) {
+          timelineWrap.classList.remove('hidden');
+          const dateChips = `
+            <button type="button" data-date-chip="" class="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition border ${
+              !state.selectedDateFilter
+                ? 'bg-slate-800 text-white border-slate-800'
+                : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
+            }">すべて (${st.photos.length})</button>
+          ` + st.dates.map((d) => {
+            const cnt = st.photos.filter((p) => p.date === d).length;
+            const active = state.selectedDateFilter === d;
+            return `
+              <button type="button" data-date-chip="${escapeHtml(d)}" class="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-medium transition border ${
+                active
+                  ? 'bg-orange-600 text-white border-orange-600 shadow-sm'
+                  : 'bg-white text-slate-700 border-slate-200 hover:border-orange-300'
+              }">
+                ${escapeHtml(formatShortDate(d))} <span class="${active ? 'text-orange-100' : 'text-slate-400'}">(${cnt})</span>
+              </button>
+            `;
+          }).join('');
+
+          const repeatCitiesHtml = st.repeatCities.length > 0
+            ? `<div class="mt-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                <span class="text-[11px] font-semibold text-orange-700 shrink-0">リピート:</span>
+                ${st.repeatCities.map((c) => {
+                  const active = state.selectedCityFilter === c.name;
+                  return `
+                    <button type="button" data-city-chip="${escapeHtml(c.name)}" class="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] transition ${
+                      active
+                        ? 'bg-orange-600 text-white border-orange-600 font-semibold'
+                        : 'bg-orange-50/70 text-orange-800 border-orange-200 hover:bg-orange-100'
+                    }">
+                      <span>${escapeHtml(c.name)}</span>
+                      <span class="${active ? 'text-orange-100' : 'text-orange-600'}">${c.dates.length}回</span>
+                    </button>
+                  `;
+                }).join('')}
+              </div>`
+            : '';
+
+          timelineWrap.innerHTML = `
+            <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">${dateChips}</div>
+            ${repeatCitiesHtml}
+          `;
+        } else {
+          timelineWrap.classList.add('hidden');
+        }
+
+        // Photo / Spot Rows
+        let visiblePhotos = st.photos;
+        if (state.selectedDateFilter) {
+          visiblePhotos = visiblePhotos.filter((p) => p.date === state.selectedDateFilter);
+        }
+        if (state.selectedCityFilter) {
+          visiblePhotos = visiblePhotos.filter((p) => (p.city || p.spot || 'その他') === state.selectedCityFilter);
+        }
+
+        if (visiblePhotos.length === 0) {
+          listEl.innerHTML = `
+            <div class="py-10 text-center space-y-2">
+              <div class="w-11 h-11 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                <i data-lucide="map-pin-off" class="w-5 h-5"></i>
+              </div>
+              <p class="text-sm font-semibold text-slate-700">${escapeHtml(st.pref)}はまだ記録がありません</p>
+              <p class="text-xs text-slate-500">これから訪れた写真や行きたいメモを「追加」から残せます。</p>
+            </div>
+          `;
+          return;
+        }
+
+        const grouped = {};
+        for (const p of visiblePhotos) {
+          const k = p.date || '日付不明';
+          if (!grouped[k]) grouped[k] = [];
+          grouped[k].push(p);
+        }
+        const datesOrdered = Object.keys(grouped).sort((a, b) => b.localeCompare(a));
+
+        listEl.innerHTML = datesOrdered.map((dateKey) => {
+          const items = grouped[dateKey];
+          return `
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between sticky top-0 bg-white/95 backdrop-blur-sm py-1 z-10">
+                <span class="text-xs font-bold text-slate-700">${escapeHtml(formatJpDate(dateKey))}</span>
+                <span class="text-[11px] text-slate-400">${items.length}件</span>
+              </div>
+              <div class="divide-y divide-slate-100 border border-slate-200/80 rounded-xl overflow-hidden bg-white">
+                ${items.map((p) => renderPhotoRow(p, false)).join('')}
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      // Clean, compact spot row — separates viewing individual photo vs prefecture album!
+      function renderPhotoRow(p, showPrefBadge = false) {
+        return `
+          <div class="flex items-center gap-2.5 px-3 py-2.5 hover:bg-slate-50/90 transition group">
+            <button type="button" data-preview-photo="${escapeHtml(p.id)}" data-preview-scope="${showPrefBadge ? 'unknown' : 'pref'}" class="flex items-center gap-2.5 flex-1 min-w-0 text-left focus:outline-none">
+              ${p.thumb
+                ? `<img src="${escapeHtml(p.thumb)}" alt="${escapeHtml(p.spot)}" class="w-10 h-10 rounded-lg object-cover shrink-0 border border-slate-200" />`
+                : `<div class="w-9 h-9 rounded-lg bg-indigo-50 text-indigo-600 group-hover:bg-indigo-600 group-hover:text-white flex items-center justify-center shrink-0 transition">
+                    <i data-lucide="camera" class="w-4 h-4"></i>
+                  </div>`
+              }
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-1.5">
+                  ${showPrefBadge ? `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold shrink-0">${escapeHtml(p.pref)}</span>` : ''}
+                  <h4 class="text-xs sm:text-sm font-semibold text-slate-900 group-hover:text-indigo-700 truncate transition">${escapeHtml(p.spot || p.city || '名称未設定')}</h4>
+                </div>
+                <p class="text-[11px] text-slate-500 truncate mt-0.5">
+                  ${escapeHtml(p.city || p.pref)}${p.timeStr ? ' ・ ' + escapeHtml(p.timeStr) : ''}${showPrefBadge && p.date ? ' ・ ' + escapeHtml(formatShortDate(p.date)) : ''}
+                </p>
+                ${p.memo ? `<p class="text-[11px] text-slate-600 truncate mt-0.5">📝 ${escapeHtml(p.memo)}</p>` : ''}
+              </div>
+            </button>
+
+            <div class="flex items-center gap-0.5 shrink-0">
+              ${p.url ? `
+                <a href="${escapeHtml(p.url)}" target="_blank" rel="noopener noreferrer" class="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-50 transition" title="この写真をGoogleフォトで開く" aria-label="この写真をGoogleフォトで開く">
+                  <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+                </a>
+              ` : ''}
+              <button type="button" data-edit-photo="${escapeHtml(p.id)}" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition" title="編集・ボックス移動" aria-label="編集">
+                <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderRegionProgress(prefStats) {
+        const container = document.getElementById('region-progress-grid');
+        const byRegion = {};
+        for (const r of REGION_ORDER) byRegion[r] = { total: 0, visited: 0 };
+        for (const pref of ALL_PREFECTURES) {
+          const r = REGION_MAP[pref];
+          byRegion[r].total += 1;
+          if (prefStats[pref].photos.length > 0) byRegion[r].visited += 1;
+        }
+        container.innerHTML = REGION_ORDER.map((r) => {
+          const { total, visited } = byRegion[r];
+          const pct = Math.round((visited / total) * 100);
+          const complete = visited === total;
+          return `
+            <div class="rounded-xl border ${complete ? 'border-emerald-200 bg-emerald-50/50' : 'border-slate-100 bg-slate-50/70'} px-2.5 py-2">
+              <div class="flex items-center justify-between text-[11px] mb-1">
+                <span class="font-semibold ${complete ? 'text-emerald-800' : 'text-slate-700'} truncate">${escapeHtml(r)}</span>
+                <span class="font-bold ${complete ? 'text-emerald-700' : 'text-slate-500'}">${visited}/${total}</span>
+              </div>
+              <div class="h-1.5 rounded-full bg-slate-200/80 overflow-hidden">
+                <div class="h-full rounded-full ${complete ? 'bg-emerald-500' : 'bg-indigo-500'}" style="width:${pct}%"></div>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      function renderBoxesGrid(prefStats) {
+        renderRegionProgress(prefStats);
+        const grid = document.getElementById('boxes-grid');
+        let list = ALL_PREFECTURES.map((p) => prefStats[p]);
+        if (!state.showEmptyBoxes) {
+          list = list.filter((st) => st.photos.length > 0);
+        }
+        if (state.repeatOnly) {
+          list = list.filter((st) => st.isRepeat);
+        }
+
+        if (state.boxSort === 'visits') {
+          list.sort((a, b) => b.visitCount - a.visitCount || b.displayCount - a.displayCount);
+        } else if (state.boxSort === 'latest') {
+          list.sort((a, b) => (b.dates[0] || '').localeCompare(a.dates[0] || '') || b.displayCount - a.displayCount);
+        } else if (state.boxSort === 'north') {
+          list.sort((a, b) => ALL_PREFECTURES.indexOf(a.pref) - ALL_PREFECTURES.indexOf(b.pref));
+        } else {
+          list.sort((a, b) => b.displayCount - a.displayCount || b.visitCount - a.visitCount || ALL_PREFECTURES.indexOf(a.pref) - ALL_PREFECTURES.indexOf(b.pref));
+        }
+
+        if (list.length === 0) {
+          grid.innerHTML = '<div class="col-span-full bg-white rounded-2xl border border-slate-200 p-10 text-center text-sm text-slate-500">条件に一致する都道府県ボックスがありません。</div>';
+          return;
+        }
+
+        grid.innerHTML = list.map((st) => {
+          const spots = Array.from(new Set(st.photos.map((p) => p.spot))).slice(0, 4);
+          const prefAlbum = PREF_ALBUMS[st.pref];
+          const albumTotal = st.albumCount;
+          return `
+            <div class="bg-white rounded-2xl border ${st.photos.length > 0 ? 'border-slate-200 hover:border-indigo-300' : 'border-dashed border-slate-200 bg-slate-50/50'} p-4 shadow-sm transition flex flex-col justify-between gap-3">
+              <div>
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <span class="text-[11px] font-semibold text-slate-400">${escapeHtml(REGION_MAP[st.pref])}</span>
+                    <h3 class="text-base font-bold text-slate-900">${escapeHtml(st.pref)}</h3>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    ${st.isRepeat ? `<span class="px-2 py-0.5 rounded-full bg-orange-100 text-orange-700 text-[11px] font-bold">${st.visitCount}回</span>` : ''}
+                    <span class="px-2.5 py-0.5 rounded-full ${st.displayCount > 0 ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-100 text-slate-500'} text-xs font-bold">${albumTotal > 0 ? `全${albumTotal}枚` : `${st.photos.length}件`}</span>
+                  </div>
+                </div>
+
+                ${st.dates.length > 0 ? `
+                  <p class="text-[11px] text-slate-500 mt-2">
+                    最新訪問: <span class="font-medium text-slate-700">${escapeHtml(formatJpDate(st.dates[0]))}</span>${st.dates.length > 1 ? ` ほか${st.dates.length - 1}日` : ''}
+                  </p>
+                ` : '<p class="text-xs text-slate-400 mt-2.5">まだ写真が登録されていません</p>'}
+
+                ${spots.length > 0 ? `
+                  <div class="mt-2.5 flex flex-wrap gap-1">
+                    ${spots.map((sp) => `<span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px]">${escapeHtml(sp)}</span>`).join('')}
+                  </div>
+                ` : ''}
+              </div>
+
+              <div class="pt-3 border-t border-slate-100 flex items-center justify-between gap-2 flex-wrap">
+                <div class="flex items-center gap-2.5 flex-wrap">
+                  ${prefAlbum ? `<a href="${escapeHtml(prefAlbum.url)}" target="_blank" rel="noopener noreferrer" class="text-xs font-bold text-indigo-600 hover:text-indigo-800 inline-flex items-center gap-1"><i data-lucide="images" class="w-3.5 h-3.5"></i>アルバム(${prefAlbum.count})</a>${Array.isArray(prefAlbum.extras) ? prefAlbum.extras.map((ex, i) => `<a href="${escapeHtml(ex.url)}" target="_blank" rel="noopener noreferrer" class="text-xs font-semibold text-indigo-500 hover:text-indigo-700 inline-flex items-center gap-1"><i data-lucide="folder-plus" class="w-3.5 h-3.5"></i>追加${prefAlbum.extras.length > 1 ? (i + 1) : ''}(${ex.count})</a>`).join('') : ''}` : ''}
+                </div>
+                <div class="flex items-center gap-2.5 ml-auto">
+                  <button type="button" data-open-on-map="${escapeHtml(st.pref)}" class="text-xs font-medium text-slate-600 hover:text-indigo-700 inline-flex items-center gap-1">
+                    <i data-lucide="map-pin" class="w-3.5 h-3.5"></i>
+                    地図
+                  </button>
+                  <button type="button" data-add-to-pref="${escapeHtml(st.pref)}" class="text-xs font-medium text-slate-500 hover:text-slate-800 inline-flex items-center gap-1">
+                    <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                    追加
+                  </button>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      function renderUnknownView(unknownPhotos) {
+        const albumsGrid = document.getElementById('unknown-albums-grid');
+        albumsGrid.innerHTML = UNKNOWN_AND_OVERSEAS_ALBUMS.map((a) => `
+          <a href="${escapeHtml(a.url)}" target="_blank" rel="noopener noreferrer" class="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl ${a.kind === 'overseas' ? 'bg-teal-600 hover:bg-teal-700' : 'bg-indigo-600 hover:bg-indigo-700'} text-white text-xs font-bold shadow-sm transition">
+            <span class="flex items-center gap-1.5 min-w-0">
+              <i data-lucide="${a.kind === 'overseas' ? 'globe' : 'images'}" class="w-3.5 h-3.5 shrink-0"></i>
+              <span class="truncate">${escapeHtml(a.label)}（${a.count}枚）</span>
+            </span>
+            <i data-lucide="external-link" class="w-3.5 h-3.5 opacity-80 shrink-0"></i>
+          </a>
+        `).join('');
+
+        document.getElementById('unknown-memo-count').textContent = `${unknownPhotos.length}件`;
+        const container = document.getElementById('unknown-list');
+        if (unknownPhotos.length === 0) {
+          container.innerHTML = `
+            <div class="col-span-full bg-white rounded-2xl border border-dashed border-slate-200 p-8 text-center space-y-1.5">
+              <p class="text-sm font-semibold text-slate-700">条件に一致する場所不明メモはありません</p>
+              <p class="text-xs text-slate-500">場所が分からない写真が見つかったら「場所不明を追加」から一時保管できます。</p>
+            </div>
+          `;
+          return;
+        }
+        container.innerHTML = unknownPhotos.map((p) => `
+          <div class="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
+            ${renderPhotoRow(p, true)}
+          </div>
+        `).join('');
+      }
+
+      function renderStats(filtered, prefStats, unknownPhotos) {
+        const visitedPrefs = ALL_PREFECTURES.filter((p) => prefStats[p].photos.length > 0);
+        const repeatPrefs = visitedPrefs.filter((p) => prefStats[p].isRepeat);
+        const allDays = new Set(filtered.map((p) => p.date).filter(Boolean));
+
+        document.getElementById('stat-photos').textContent = String(filtered.length);
+        document.getElementById('stat-prefs').textContent = String(visitedPrefs.length);
+        document.getElementById('stat-repeats').textContent = String(repeatPrefs.length);
+        document.getElementById('stat-days').textContent = String(allDays.size);
+
+        // Header overall progress (always based on all photos)
+        const allStats = isFilterActive() ? buildPrefStats(state.photos).prefStats : prefStats;
+        const totalVisited = ALL_PREFECTURES.filter((p) => allStats[p].photos.length > 0).length;
+        document.getElementById('header-pref-count').textContent = String(totalVisited);
+        document.getElementById('header-pref-bar').style.width = `${Math.round((totalVisited / 47) * 100)}%`;
+        document.getElementById('header-album-total').textContent = String(TOTAL_DOMESTIC_ALBUM_PHOTOS);
+
+        document.getElementById('unknown-badge-desktop').textContent = String(unknownPhotos.length);
+        document.getElementById('unknown-badge-mobile').textContent = String(unknownPhotos.length);
+
+        document.getElementById('btn-clear-filters').classList.toggle('hidden', !isFilterActive());
+        document.getElementById('search-clear').classList.toggle('hidden', !state.searchQuery);
+      }
+
+      function renderTabs() {
+        document.querySelectorAll('.tab-btn').forEach((btn) => {
+          const isActive = btn.dataset.tab === state.activeTab;
+          btn.className = 'tab-btn px-3 py-1 rounded-lg text-xs transition flex items-center gap-1.5 ' +
+            (isActive ? 'bg-white text-indigo-700 font-semibold shadow-sm' : 'text-slate-600 hover:text-slate-900 font-medium');
+        });
+        document.querySelectorAll('.tab-btn-mobile').forEach((btn) => {
+          const isActive = btn.dataset.tab === state.activeTab;
+          btn.className = 'tab-btn-mobile flex-1 flex flex-col items-center gap-0.5 py-1 rounded-xl text-[11px] transition relative ' +
+            (isActive ? 'text-indigo-700 bg-indigo-50 font-bold' : 'text-slate-500 font-medium');
+        });
+        document.getElementById('view-map').classList.toggle('hidden', state.activeTab !== 'map');
+        document.getElementById('view-boxes').classList.toggle('hidden', state.activeTab !== 'boxes');
+        document.getElementById('view-unknown').classList.toggle('hidden', state.activeTab !== 'unknown');
+      }
+
+      function updateRepeatToggleUI() {
+        const btn = document.getElementById('repeat-toggle');
+        btn.className = state.repeatOnly
+          ? 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-orange-400 bg-orange-50 text-xs sm:text-sm font-semibold text-orange-700 shadow-sm transition'
+          : 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-medium text-slate-700 hover:bg-slate-50 shadow-sm transition';
+      }
+
+      function renderAll() {
+        const filtered = getFilteredPhotos();
+        const { prefStats, unknownPhotos } = buildPrefStats(filtered);
+        state.latestPrefStats = prefStats;
+
+        renderTabs();
+        renderStats(filtered, prefStats, unknownPhotos);
+        updateRepeatToggleUI();
+
+        if (state.activeTab === 'map') {
+          renderLegend();
+          renderQuickPills(prefStats);
+          renderSelectedBox(prefStats);
+          updateMapColors(prefStats);
+        } else if (state.activeTab === 'boxes') {
+          renderBoxesGrid(prefStats);
+        } else if (state.activeTab === 'unknown') {
+          renderUnknownView(unknownPhotos);
+        }
+
+        if (window.lucide) lucide.createIcons();
+      }
+
+      // Modal & Thumbnail Resize Helpers
+      let pendingThumbDataUrl = '';
+
+      function updateThumbPreviewUI() {
+        const wrap = document.getElementById('field-thumb-preview');
+        const img = document.getElementById('field-thumb-img');
+        if (pendingThumbDataUrl) {
+          img.src = pendingThumbDataUrl;
+          wrap.classList.remove('hidden');
+        } else {
+          img.src = '';
+          wrap.classList.add('hidden');
+        }
+      }
+
+      function resizeImageToDataUrl(file, maxSize = 480, quality = 0.78) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            const img = new Image();
+            img.onload = () => {
+              let w = img.width;
+              let h = img.height;
+              if (w > maxSize || h > maxSize) {
+                if (w >= h) {
+                  h = Math.round((h * maxSize) / w);
+                  w = maxSize;
+                } else {
+                  w = Math.round((w * maxSize) / h);
+                  h = maxSize;
+                }
+              }
+              const canvas = document.createElement('canvas');
+              canvas.width = w;
+              canvas.height = h;
+              const ctx = canvas.getContext('2d');
+              ctx.drawImage(img, 0, 0, w, h);
+              resolve(canvas.toDataURL('image/jpeg', quality));
+            };
+            img.onerror = reject;
+            img.src = String(ev.target.result || '');
+          };
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+      }
+
+      function openPhotoModal(options = {}) {
+        const modal = document.getElementById('photo-modal');
+        const titleEl = document.getElementById('modal-title');
+        const deleteBtn = document.getElementById('modal-delete');
+        const idEl = document.getElementById('field-id');
+        const prefEl = document.getElementById('field-pref');
+        const dateEl = document.getElementById('field-date');
+        const cityEl = document.getElementById('field-city');
+        const spotEl = document.getElementById('field-spot');
+        const urlEl = document.getElementById('field-url');
+        const memoEl = document.getElementById('field-memo');
+        const fileEl = document.getElementById('field-file');
+
+        fileEl.value = '';
+        pendingThumbDataUrl = '';
+
+        if (options.photo) {
+          const p = options.photo;
+          titleEl.textContent = '場所・メモを編集 / ボックス移動';
+          idEl.value = p.id;
+          prefEl.value = ALL_PREFECTURES.includes(p.pref) ? p.pref : '場所不明';
+          dateEl.value = p.date || todayStr();
+          cityEl.value = p.city || '';
+          spotEl.value = p.spot || '';
+          urlEl.value = p.url || '';
+          memoEl.value = p.memo || '';
+          pendingThumbDataUrl = p.thumb || '';
+          deleteBtn.classList.remove('hidden');
+        } else {
+          titleEl.textContent = '写真をボックスに追加';
+          idEl.value = '';
+          prefEl.value = options.defaultPref || state.selectedPref || '東京都';
+          dateEl.value = todayStr();
+          cityEl.value = '';
+          spotEl.value = '';
+          urlEl.value = '';
+          memoEl.value = '';
+          deleteBtn.classList.add('hidden');
+        }
+
+        updateThumbPreviewUI();
+        modal.classList.remove('hidden');
+        if (window.lucide) lucide.createIcons({ nodes: [modal] });
+      }
+
+      function closePhotoModal() {
+        document.getElementById('photo-modal').classList.add('hidden');
+      }
+
+      function getCurrentAlbumList(scope) {
+        const filtered = getFilteredPhotos();
+        const { prefStats, unknownPhotos } = buildPrefStats(filtered);
+        if (scope === 'unknown') return unknownPhotos;
+        const st = prefStats[state.selectedPref];
+        if (!st) return [];
+        let list = st.photos;
+        if (state.selectedDateFilter) list = list.filter((p) => p.date === state.selectedDateFilter);
+        if (state.selectedCityFilter) list = list.filter((p) => (p.city || p.spot || 'その他') === state.selectedCityFilter);
+        return list;
+      }
+
+      function openAlbumViewer(list, startIndex = 0) {
+        if (!list || list.length === 0) return;
+        state.viewerList = list;
+        state.viewerIndex = Math.max(0, Math.min(startIndex, list.length - 1));
+        document.getElementById('preview-modal').classList.remove('hidden');
+        renderAlbumSlide();
+      }
+
+      function stepAlbum(delta) {
+        if (!state.viewerList.length) return;
+        const nextIdx = state.viewerIndex + delta;
+        if (nextIdx < 0 || nextIdx >= state.viewerList.length) return;
+        state.viewerIndex = nextIdx;
+        renderAlbumSlide();
+      }
+
+      function renderAlbumSlide() {
+        const list = state.viewerList;
+        const p = list[state.viewerIndex];
+        if (!p) return;
+
+        document.getElementById('preview-counter').textContent = `${state.viewerIndex + 1} / ${list.length}`;
+        document.getElementById('preview-title').textContent = p.spot || p.city || '名称未設定';
+        document.getElementById('preview-meta').textContent = `${p.pref}${p.city ? ' ' + p.city : ''} ・ ${formatJpDate(p.date)}${p.timeStr ? ' ' + p.timeStr : ''}`;
+
+        document.getElementById('preview-prev').disabled = state.viewerIndex <= 0;
+        document.getElementById('preview-next').disabled = state.viewerIndex >= list.length - 1;
+
+        const body = document.getElementById('preview-body');
+        body.style.transform = 'translateX(0px)';
+
+        const prefAlbum = PREF_ALBUMS[p.pref];
+        if (p.thumb) {
+          body.innerHTML = `
+            <div class="w-full flex flex-col items-center justify-center gap-3">
+              <img src="${escapeHtml(p.thumb)}" alt="${escapeHtml(p.spot)}" class="max-h-[46vh] max-w-full object-contain rounded-xl shadow-lg pointer-events-none" />
+              ${p.memo ? `<p class="text-xs sm:text-sm text-slate-200 bg-slate-800/80 px-3.5 py-2 rounded-xl max-w-md text-center">${escapeHtml(p.memo)}</p>` : ''}
+            </div>
+          `;
+        } else {
+          body.innerHTML = `
+            <div class="w-full max-w-md bg-gradient-to-br from-slate-800 via-indigo-950 to-slate-900 border border-white/15 rounded-2xl p-6 text-center text-white shadow-xl space-y-4">
+              <div class="w-14 h-14 rounded-2xl bg-indigo-500/20 border border-indigo-400/30 text-indigo-300 flex items-center justify-center mx-auto">
+                <i data-lucide="camera" class="w-7 h-7"></i>
+              </div>
+              <div class="space-y-1">
+                <span class="inline-block px-2.5 py-0.5 rounded-full bg-white/10 text-indigo-200 text-xs font-semibold">${escapeHtml(p.pref)}${p.city ? ' ・ ' + escapeHtml(p.city) : ''}</span>
+                <h4 class="text-lg font-bold text-white leading-snug">${escapeHtml(p.spot || p.city || '名称未設定')}</h4>
+                <p class="text-xs sm:text-sm text-slate-300">${escapeHtml(formatJpDate(p.date))}${p.timeStr ? ' ' + escapeHtml(p.timeStr) : ''}</p>
+              </div>
+              ${p.memo ? `<p class="text-xs sm:text-sm text-slate-200 bg-white/10 px-3.5 py-2 rounded-xl">${escapeHtml(p.memo)}</p>` : ''}
+              <div class="pt-1 flex flex-col sm:flex-row items-center justify-center gap-2">
+                ${p.url ? `
+                  <a href="${escapeHtml(p.url)}" target="_blank" rel="noopener noreferrer" class="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs sm:text-sm font-semibold shadow-md transition">
+                    <i data-lucide="external-link" class="w-4 h-4"></i>
+                    この写真を開く
+                  </a>
+                ` : ''}
+                ${prefAlbum ? `
+                  <a href="${escapeHtml(prefAlbum.url)}" target="_blank" rel="noopener noreferrer" class="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs sm:text-sm font-semibold transition">
+                    <i data-lucide="images" class="w-4 h-4"></i>
+                    ${escapeHtml(p.pref)}アルバム
+                  </a>
+                ` : ''}
+              </div>
+            </div>
+          `;
+        }
+
+        const footerActions = document.getElementById('preview-footer-actions');
+        footerActions.innerHTML = `
+          <div class="text-xs text-slate-500 truncate max-w-[55%]">
+            ${escapeHtml(p.rawLoc || (p.pref + ' ' + p.spot))}
+          </div>
+          <div class="flex items-center gap-1.5">
+            ${p.url && p.thumb ? `<a href="${escapeHtml(p.url)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition"><i data-lucide="external-link" class="w-3.5 h-3.5"></i>Googleフォト</a>` : ''}
+            <button type="button" data-step-album="-1" ${state.viewerIndex <= 0 ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40">前へ</button>
+            <button type="button" data-step-album="1" ${state.viewerIndex >= list.length - 1 ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold disabled:opacity-40">次へ</button>
+          </div>
+        `;
+
+        const filmstrip = document.getElementById('preview-filmstrip');
+        filmstrip.innerHTML = list.map((item, idx) => {
+          const active = idx === state.viewerIndex;
+          return `
+            <button type="button" data-filmstrip-idx="${idx}" class="shrink-0 px-2.5 py-1.5 rounded-lg border text-left transition max-w-[140px] ${
+              active
+                ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-indigo-300'
+            }">
+              <div class="text-[11px] font-bold truncate">${escapeHtml(item.spot || item.city || '写真')}</div>
+              <div class="text-[10px] ${active ? 'text-indigo-100' : 'text-slate-400'}">${escapeHtml(item.date)}</div>
+            </button>
+          `;
+        }).join('');
+
+        const activeChip = filmstrip.querySelector(`[data-filmstrip-idx="${state.viewerIndex}"]`);
+        if (activeChip && activeChip.scrollIntoView) {
+          activeChip.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+        }
+
+        if (window.lucide) lucide.createIcons({ nodes: [document.getElementById('preview-modal')] });
+      }
+
+      function closePreviewModal() {
+        document.getElementById('preview-modal').classList.add('hidden');
+      }
+
+      // Event Listeners
+      function switchTab(tab) {
+        state.activeTab = tab;
+        renderAll();
+        if (state.activeTab === 'map' && state.topoData) {
+          setTimeout(() => drawJapanMap(state.latestPrefStats), 30);
+        }
+      }
+
+      document.querySelectorAll('[data-tab]').forEach((btn) => {
+        btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+      });
+
+      document.querySelectorAll('.color-mode-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.colorMode = btn.dataset.colorMode;
+          renderLegend();
+          updateMapColors(state.latestPrefStats);
+        });
+      });
+
+      // Dropdown menu
+      const moreBtn = document.getElementById('btn-more-menu');
+      const moreDropdown = document.getElementById('more-menu-dropdown');
+      moreBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const isHidden = moreDropdown.classList.toggle('hidden');
+        moreBtn.setAttribute('aria-expanded', String(!isHidden));
+      });
+      document.addEventListener('click', () => {
+        if (!moreDropdown.classList.contains('hidden')) {
+          moreDropdown.classList.add('hidden');
+          moreBtn.setAttribute('aria-expanded', 'false');
+        }
+      });
+
+      document.getElementById('search-input').addEventListener('input', (e) => {
+        state.searchQuery = e.target.value;
+        state.selectedDateFilter = null;
+        state.selectedCityFilter = null;
+        renderAll();
+      });
+
+      document.getElementById('search-clear').addEventListener('click', () => {
+        state.searchQuery = '';
+        document.getElementById('search-input').value = '';
+        renderAll();
+      });
+
+      document.getElementById('year-filter').addEventListener('change', (e) => {
+        state.yearFilter = e.target.value;
+        state.selectedDateFilter = null;
+        state.selectedCityFilter = null;
+        renderAll();
+      });
+
+      document.getElementById('repeat-toggle').addEventListener('click', () => {
+        state.repeatOnly = !state.repeatOnly;
+        renderAll();
+      });
+
+      document.getElementById('btn-clear-filters').addEventListener('click', () => {
+        state.searchQuery = '';
+        state.yearFilter = 'all';
+        state.repeatOnly = false;
+        state.selectedDateFilter = null;
+        state.selectedCityFilter = null;
+        document.getElementById('search-input').value = '';
+        document.getElementById('year-filter').value = 'all';
+        renderAll();
+      });
+
+      document.getElementById('box-sort').addEventListener('change', (e) => {
+        state.boxSort = e.target.value;
+        renderAll();
+      });
+
+      document.getElementById('show-empty-boxes').addEventListener('change', (e) => {
+        state.showEmptyBoxes = e.target.checked;
+        renderAll();
+      });
+
+      document.getElementById('btn-open-add').addEventListener('click', () => {
+        openPhotoModal({ defaultPref: state.activeTab === 'unknown' ? '場所不明' : state.selectedPref });
+      });
+
+      document.getElementById('btn-add-unknown').addEventListener('click', () => {
+        openPhotoModal({ defaultPref: '場所不明' });
+      });
+
+      document.getElementById('modal-close').addEventListener('click', closePhotoModal);
+      document.getElementById('modal-cancel').addEventListener('click', closePhotoModal);
+      document.getElementById('photo-modal').addEventListener('click', (e) => {
+        if (e.target.id === 'photo-modal') closePhotoModal();
+      });
+
+      document.getElementById('field-thumb-remove').addEventListener('click', () => {
+        pendingThumbDataUrl = '';
+        document.getElementById('field-file').value = '';
+        updateThumbPreviewUI();
+      });
+
+      document.getElementById('field-file').addEventListener('change', async (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        try {
+          pendingThumbDataUrl = await resizeImageToDataUrl(file, 480, 0.78);
+          updateThumbPreviewUI();
+        } catch (err) {
+          showToast('画像の読み込みに失敗しました');
+        }
+      });
+
+      document.getElementById('preview-close').addEventListener('click', closePreviewModal);
+      document.getElementById('preview-prev').addEventListener('click', () => stepAlbum(-1));
+      document.getElementById('preview-next').addEventListener('click', () => stepAlbum(1));
+      document.getElementById('preview-edit-btn').addEventListener('click', () => {
+        const current = state.viewerList[state.viewerIndex];
+        if (!current) return;
+        closePreviewModal();
+        openPhotoModal({ photo: current });
+      });
+
+      document.getElementById('preview-modal').addEventListener('click', (e) => {
+        if (e.target.id === 'preview-modal') {
+          closePreviewModal();
+          return;
+        }
+        const stepBtn = e.target.closest('[data-step-album]');
+        if (stepBtn) {
+          stepAlbum(Number(stepBtn.dataset.stepAlbum));
+          return;
+        }
+        const stripBtn = e.target.closest('[data-filmstrip-idx]');
+        if (stripBtn) {
+          state.viewerIndex = Number(stripBtn.dataset.filmstripIdx);
+          renderAlbumSlide();
+        }
+      });
+
+      // Swipe handling on #preview-stage
+      (function setupAlbumSwipe() {
+        const stage = document.getElementById('preview-stage');
+        const body = document.getElementById('preview-body');
+        let startX = 0;
+        let startY = 0;
+        let deltaX = 0;
+        let dragging = false;
+
+        function onStart(x, y, target) {
+          if (target && target.closest('button, a')) return;
+          startX = x;
+          startY = y;
+          deltaX = 0;
+          dragging = true;
+          body.style.transition = 'none';
+        }
+        function onMove(x, y) {
+          if (!dragging) return;
+          const dx = x - startX;
+          const dy = y - startY;
+          if (Math.abs(dx) > Math.abs(dy)) {
+            deltaX = dx;
+            body.style.transform = `translateX(${dx * 0.45}px)`;
+          }
+        }
+        function onEnd() {
+          if (!dragging) return;
+          dragging = false;
+          body.style.transition = 'transform 200ms ease-out';
+          if (deltaX <= -45 && state.viewerIndex < state.viewerList.length - 1) {
+            stepAlbum(1);
+          } else if (deltaX >= 45 && state.viewerIndex > 0) {
+            stepAlbum(-1);
+          } else {
+            body.style.transform = 'translateX(0px)';
+          }
+          deltaX = 0;
+        }
+
+        stage.addEventListener('touchstart', (e) => {
+          if (e.touches.length === 1) onStart(e.touches[0].clientX, e.touches[0].clientY, e.target);
+        }, { passive: true });
+        stage.addEventListener('touchmove', (e) => {
+          if (e.touches.length === 1) onMove(e.touches[0].clientX, e.touches[0].clientY);
+        }, { passive: true });
+        stage.addEventListener('touchend', onEnd);
+        stage.addEventListener('touchcancel', onEnd);
+
+        stage.addEventListener('mousedown', (e) => onStart(e.clientX, e.clientY, e.target));
+        window.addEventListener('mousemove', (e) => { if (dragging) onMove(e.clientX, e.clientY); });
+        window.addEventListener('mouseup', () => { if (dragging) onEnd(); });
+      })();
+
+      // Keyboard shortcuts
+      document.addEventListener('keydown', (e) => {
+        const previewModal = document.getElementById('preview-modal');
+        const photoModal = document.getElementById('photo-modal');
+        if (!photoModal.classList.contains('hidden') && e.key === 'Escape') {
+          closePhotoModal();
+          return;
+        }
+        if (previewModal.classList.contains('hidden')) return;
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          stepAlbum(1);
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          stepAlbum(-1);
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          closePreviewModal();
+        }
+      });
+
+      document.getElementById('photo-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const existingId = document.getElementById('field-id').value;
+        const pref = document.getElementById('field-pref').value;
+        const date = document.getElementById('field-date').value;
+        const city = document.getElementById('field-city').value.trim();
+        const spot = document.getElementById('field-spot').value.trim();
+        const url = document.getElementById('field-url').value.trim();
+        const memo = document.getElementById('field-memo').value.trim();
+
+        if (existingId) {
+          const idx = state.photos.findIndex((p) => p.id === existingId);
+          if (idx !== -1) {
+            state.photos[idx] = {
+              ...state.photos[idx],
+              pref,
+              date,
+              city,
+              spot,
+              url,
+              memo,
+              thumb: pendingThumbDataUrl
+            };
+          }
+          showToast(`「${spot}」を${pref}へ保存しました`);
+        } else {
+          const newId = 'custom_' + Date.now();
+          state.photos.unshift({
+            id: newId,
+            pref,
+            city,
+            spot,
+            rawLoc: [spot, city, pref].filter(Boolean).join(', '),
+            date,
+            timeStr: '',
+            url,
+            memo,
+            thumb: pendingThumbDataUrl
+          });
+          showToast(`「${spot}」を${pref}に追加しました`);
+        }
+
+        if (pref !== '場所不明') {
+          state.selectedPref = pref;
+        }
+        savePhotos();
+        populateYearFilter();
+        closePhotoModal();
+        renderAll();
+      });
+
+      document.getElementById('modal-delete').addEventListener('click', () => {
+        const existingId = document.getElementById('field-id').value;
+        if (!existingId) return;
+        if (!confirm('この記録を削除しますか？')) return;
+        state.photos = state.photos.filter((p) => p.id !== existingId);
+        savePhotos();
+        populateYearFilter();
+        closePhotoModal();
+        renderAll();
+        showToast('記録を削除しました');
+      });
+
+      // Delegated clicks
+      document.addEventListener('click', (e) => {
+        const jumpBtn = e.target.closest('[data-jump-pref]');
+        if (jumpBtn) {
+          selectPrefecture(jumpBtn.dataset.jumpPref, true);
+          return;
+        }
+
+        const openMapBtn = e.target.closest('[data-open-on-map]');
+        if (openMapBtn) {
+          state.selectedPref = openMapBtn.dataset.openOnMap;
+          state.selectedDateFilter = null;
+          state.selectedCityFilter = null;
+          switchTab('map');
+          return;
+        }
+
+        const addToPrefBtn = e.target.closest('[data-add-to-pref]');
+        if (addToPrefBtn) {
+          openPhotoModal({ defaultPref: addToPrefBtn.dataset.addToPref });
+          return;
+        }
+
+        const dateChip = e.target.closest('[data-date-chip]');
+        if (dateChip) {
+          const val = dateChip.dataset.dateChip;
+          state.selectedDateFilter = (val && state.selectedDateFilter !== val) ? val : null;
+          renderAll();
+          return;
+        }
+
+        const cityChip = e.target.closest('[data-city-chip]');
+        if (cityChip) {
+          const val = cityChip.dataset.cityChip;
+          state.selectedCityFilter = (val && state.selectedCityFilter !== val) ? val : null;
+          renderAll();
+          return;
+        }
+
+        const openAlbumBtn = e.target.closest('[data-open-album]');
+        if (openAlbumBtn) {
+          const list = getCurrentAlbumList('pref');
+          openAlbumViewer(list, 0);
+          return;
+        }
+
+        const previewBtn = e.target.closest('[data-preview-photo]');
+        if (previewBtn) {
+          const scope = previewBtn.dataset.previewScope || 'pref';
+          const list = getCurrentAlbumList(scope);
+          const idx = list.findIndex((p) => p.id === previewBtn.dataset.previewPhoto);
+          if (idx !== -1) {
+            openAlbumViewer(list, idx);
+          } else {
+            const target = state.photos.find((p) => p.id === previewBtn.dataset.previewPhoto);
+            if (target) openAlbumViewer([target], 0);
+          }
+          return;
+        }
+
+        const editBtn = e.target.closest('[data-edit-photo]');
+        if (editBtn) {
+          const target = state.photos.find((p) => p.id === editBtn.dataset.editPhoto);
+          if (target) openPhotoModal({ photo: target });
+        }
+      });
+
+      // Zoom controls
+      document.getElementById('zoom-in').addEventListener('click', () => {
+        if (state.svgSelection && state.mapZoom) {
+          state.svgSelection.transition().duration(220).call(state.mapZoom.scaleBy, 1.45);
+        }
+      });
+      document.getElementById('zoom-out').addEventListener('click', () => {
+        if (state.svgSelection && state.mapZoom) {
+          state.svgSelection.transition().duration(220).call(state.mapZoom.scaleBy, 0.7);
+        }
+      });
+      document.getElementById('zoom-reset').addEventListener('click', () => {
+        if (state.svgSelection && state.mapZoom) {
+          state.svgSelection.transition().duration(260).call(state.mapZoom.transform, d3.zoomIdentity);
+        }
+      });
+
+      document.getElementById('btn-retry-map').addEventListener('click', initMap);
+
+      // Export JSON
+      document.getElementById('btn-export').addEventListener('click', () => {
+        const blob = new Blob([JSON.stringify(state.photos, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `日本写真マップ_バックアップ_${todayStr()}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast('バックアップJSONを保存しました');
+      });
+
+      // Import JSON
+      document.getElementById('btn-import').addEventListener('click', () => {
+        document.getElementById('import-file-input').click();
+      });
+
+      document.getElementById('import-file-input').addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          try {
+            const parsed = JSON.parse(String(ev.target.result || ''));
+            if (!Array.isArray(parsed) || parsed.length === 0 || !parsed[0].pref) {
+              throw new Error('invalid');
+            }
+            if (!confirm(`${parsed.length}件のデータで現在の記録を置き換えますか？`)) return;
+            state.photos = parsed;
+            savePhotos();
+            populateYearFilter();
+            renderAll();
+            showToast(`${parsed.length}件のデータを復元しました`);
+          } catch (err) {
+            showToast('JSONファイルの形式が正しくありません');
+          }
+        };
+        reader.readAsText(file, 'utf-8');
+        e.target.value = '';
+      });
+
+      // Reset with confirmation
+      document.getElementById('btn-reset').addEventListener('click', () => {
+        if (!confirm('手動で追加・編集したメモや写真を消去し、初期データ（275件）に戻しますか？')) return;
+        state.photos = buildInitialPhotos();
+        state.selectedPref = '東京都';
+        state.selectedDateFilter = null;
+        state.selectedCityFilter = null;
+        state.searchQuery = '';
+        state.yearFilter = 'all';
+        state.repeatOnly = false;
+        document.getElementById('search-input').value = '';
+        savePhotos();
+        populateYearFilter();
+        renderAll();
+        showToast(`初期データ（${RAW_INITIAL_PHOTOS.length}件）に戻しました`);
+      });
+
+      // Resize handling
+      let resizeTimer;
+      window.addEventListener('resize', () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => {
+          if (state.activeTab === 'map' && state.topoData) drawJapanMap(state.latestPrefStats);
+        }, 180);
+      });
+
+      // Boot
+      populatePrefSelect();
+      populateYearFilter();
+      renderAll();
+      initMap();
+    
+  }
+
+  // Lock Screen & Auto-Unlock Bootstrapping
+  async function initUnlockFlow() {
+    if (window.lucide) lucide.createIcons();
+
+    const passInput = document.getElementById('unlock-pass');
+    const toggleBtn = document.getElementById('toggle-pass-vis');
+    const rememberBox = document.getElementById('unlock-remember');
+    const errEl = document.getElementById('unlock-error');
+    const submitBtn = document.getElementById('unlock-submit');
+    const form = document.getElementById('unlock-form');
+
+    toggleBtn.addEventListener('click', () => {
+      const isPwd = passInput.type === 'password';
+      passInput.type = isPwd ? 'text' : 'password';
+    });
+
+    let encObj = null;
+    try {
+      const res = await fetch('./data.enc.json', { cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      encObj = await res.json();
+    } catch (e) {
+      errEl.textContent = '暗号化データの読み込みに失敗しました。再読み込みしてください。';
+      errEl.classList.remove('hidden');
+      submitBtn.disabled = true;
+      return;
+    }
+
+    // Try auto-unlock if passphrase was remembered on this device
+    let savedPass = '';
+    try { savedPass = localStorage.getItem(PASS_KEY) || ''; } catch (e) {}
+    if (savedPass) {
+      try {
+        const payload = await decryptPayload(encObj, savedPass);
+        bootApp(payload);
+        return;
+      } catch (e) {
+        try { localStorage.removeItem(PASS_KEY); } catch (_) {}
+      }
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      errEl.classList.add('hidden');
+      const pass = passInput.value;
+      if (!pass) return;
+      submitBtn.disabled = true;
+      submitBtn.innerHTML = '<span>解除中...</span>';
+      try {
+        const payload = await decryptPayload(encObj, pass);
+        if (rememberBox.checked) {
+          try { localStorage.setItem(PASS_KEY, pass); } catch (_) {}
+        }
+        bootApp(payload);
+      } catch (err) {
+        errEl.textContent = '合言葉が正しくありません。もう一度お試しください。';
+        errEl.classList.remove('hidden');
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = '<i data-lucide="unlock" class="w-4 h-4"></i><span>ロックを解除して開く</span>';
+        if (window.lucide) lucide.createIcons({ nodes: [submitBtn] });
+        passInput.select();
+      }
+    });
+  }
+
+  initUnlockFlow();
+})();
