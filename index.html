@@ -116,7 +116,11 @@
       <div class="flex items-center gap-1.5 shrink-0">
         <button id="btn-pwa-install" type="button" class="hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition">
           <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>
-          <span>ホームに追加</span>
+          <span class="hidden xs:inline">ホームに追加</span>
+        </button>
+        <button id="btn-open-batch-import" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold shadow-sm transition" title="写真からGPS・撮影日を自動読み取り">
+          <i data-lucide="camera" class="w-3.5 h-3.5"></i>
+          <span>写真取込</span>
         </button>
         <button id="btn-open-add" type="button" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm transition">
           <i data-lucide="plus" class="w-3.5 h-3.5"></i>
@@ -423,6 +427,88 @@
     </div>
   </div>
 
+  <!-- Modal: Batch Photo EXIF GPS Import & Android Share Target -->
+  <div id="batch-import-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4">
+    <div class="bg-white rounded-t-2xl sm:rounded-2xl shadow-xl border border-slate-200 w-full max-w-2xl overflow-hidden max-h-[92vh] flex flex-col">
+      <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2 shrink-0">
+        <div class="min-w-0">
+          <h3 id="batch-import-title" class="text-sm sm:text-base font-bold text-slate-900">写真から自動取り込み（GPS・撮影日判定）</h3>
+          <p id="batch-import-subtitle" class="text-[11px] text-slate-500">写真を選ぶだけでGPS位置情報から都道府県と撮影日を自動判定します</p>
+        </div>
+        <button id="batch-import-close" type="button" class="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100" aria-label="閉じる">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="p-4 sm:p-5 space-y-4 overflow-y-auto custom-scroll flex-1">
+        <label for="batch-file-input" class="block border-2 border-dashed border-indigo-200 hover:border-indigo-400 bg-indigo-50/40 hover:bg-indigo-50/70 rounded-2xl p-5 text-center cursor-pointer transition">
+          <div class="w-11 h-11 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center mx-auto mb-2">
+            <i data-lucide="images" class="w-5 h-5"></i>
+          </div>
+          <p class="text-xs sm:text-sm font-bold text-indigo-900">ここをタップして写真を選択（複数枚OK）</p>
+          <p class="text-[11px] text-slate-500 mt-1">※AndroidのGoogleフォト「共有」→「写真マップ」からも自動で開けます</p>
+          <input id="batch-file-input" type="file" accept="image/*" multiple class="hidden" />
+        </label>
+
+        <div id="batch-import-status" class="hidden text-xs font-medium text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-xl px-3.5 py-2.5 flex items-center gap-2"></div>
+        <div id="batch-import-list" class="space-y-2.5"></div>
+      </div>
+
+      <div class="px-5 py-3.5 border-t border-slate-100 flex items-center justify-between gap-2 bg-slate-50/60 shrink-0">
+        <span id="batch-import-summary" class="text-xs text-slate-500">写真が選択されていません</span>
+        <div class="flex items-center gap-2">
+          <button id="batch-import-cancel" type="button" class="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-medium text-slate-600 hover:bg-slate-50">閉じる</button>
+          <button id="batch-import-save" type="button" disabled class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-semibold shadow-sm transition">ボックスにまとめて追加</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Edit Prefecture Google Photos Album Links -->
+  <div id="album-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4">
+    <div class="bg-white rounded-t-2xl sm:rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg overflow-hidden max-h-[92vh] flex flex-col">
+      <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between shrink-0">
+        <h3 id="album-modal-title" class="text-sm sm:text-base font-bold text-slate-900">Googleフォト アルバム設定</h3>
+        <button id="album-modal-close" type="button" class="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100" aria-label="閉じる">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <form id="album-form" class="p-5 space-y-3.5 overflow-y-auto custom-scroll">
+        <input type="hidden" id="album-field-pref" />
+        <div>
+          <label for="album-field-url" class="block text-xs font-semibold text-slate-700 mb-1">メイン アルバムURL（Googleフォト）</label>
+          <input id="album-field-url" type="url" placeholder="https://photos.google.com/album/..." class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500" />
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="sm:col-span-2">
+            <label for="album-field-title" class="block text-xs font-semibold text-slate-700 mb-1">アルバム名（任意）</label>
+            <input id="album-field-title" type="text" placeholder="例: 北海道旅行まとめ" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500" />
+          </div>
+          <div>
+            <label for="album-field-count" class="block text-xs font-semibold text-slate-700 mb-1">枚数（目安）</label>
+            <input id="album-field-count" type="number" min="0" placeholder="0" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500" />
+          </div>
+        </div>
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-slate-700">追加サブアルバム（任意）</span>
+            <button id="album-add-extra" type="button" class="text-xs font-semibold text-indigo-600 hover:text-indigo-800 inline-flex items-center gap-1">
+              <i data-lucide="plus" class="w-3.5 h-3.5"></i>追加枠を足す
+            </button>
+          </div>
+          <div id="album-extras-list" class="space-y-2"></div>
+        </div>
+        <div class="pt-3 flex items-center justify-between gap-2 border-t border-slate-100">
+          <button id="album-reset-default" type="button" class="text-xs font-medium text-slate-500 hover:text-rose-600">初期設定に戻す</button>
+          <div class="flex items-center gap-2 ml-auto">
+            <button id="album-modal-cancel" type="button" class="px-4 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-medium text-slate-600 hover:bg-slate-50">キャンセル</button>
+            <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm">保存する</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Toast -->
   <div id="toast" class="hidden fixed bottom-20 sm:bottom-5 right-4 sm:right-5 z-50 bg-slate-900 text-white text-xs sm:text-sm font-medium px-4 py-2.5 rounded-xl shadow-lg flex items-center gap-2 max-w-[90vw]"></div>
 
@@ -463,6 +549,7 @@
   </div>
 
   <script src="./japan-geo.js"></script>
+  <script src="./exif-gps.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>

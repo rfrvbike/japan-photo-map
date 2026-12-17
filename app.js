@@ -86,6 +86,8 @@
     }
 
       const STORAGE_KEY = 'japan_photo_box_v5';
+      const ALBUMS_STORAGE_KEY = 'japan_photo_box_albums_v1';
+      const SHARE_CACHE_NAME = 'japan-photo-map-share-v1';
       const PHOTO_BASE_URL = 'https://photos.google.com/link/photo?key=';
       const PHOTO_URL_SUFFIX = PAYLOAD.photoUrlSuffix || '';
 
@@ -114,19 +116,47 @@
 
       const UNKNOWN_AND_OVERSEAS_ALBUMS = PAYLOAD.unknownAndOverseasAlbums || [];
 
-      const PREF_ALBUMS = PAYLOAD.prefAlbums || {};
+      const BASE_PREF_ALBUMS = PAYLOAD.prefAlbums || {};
+      let customPrefAlbums = {};
+      try {
+        const rawAlbums = localStorage.getItem(ALBUMS_STORAGE_KEY);
+        if (rawAlbums) {
+          const parsedAlbums = JSON.parse(rawAlbums);
+          if (parsedAlbums && typeof parsedAlbums === 'object') customPrefAlbums = parsedAlbums;
+        }
+      } catch (e) {}
+
+      let PREF_ALBUMS = {};
+      function rebuildPrefAlbums() {
+        PREF_ALBUMS = { ...BASE_PREF_ALBUMS };
+        for (const [pref, entry] of Object.entries(customPrefAlbums)) {
+          if (entry && entry.url) {
+            PREF_ALBUMS[pref] = entry;
+          } else {
+            delete PREF_ALBUMS[pref];
+          }
+        }
+      }
+      function saveCustomAlbums() {
+        try {
+          localStorage.setItem(ALBUMS_STORAGE_KEY, JSON.stringify(customPrefAlbums));
+        } catch (e) {}
+      }
+      rebuildPrefAlbums();
 
       function getAlbumTotalCount(pref) {
         const a = PREF_ALBUMS[pref];
         if (!a) return 0;
-        let total = a.count || 0;
+        let total = Number(a.count) || 0;
         if (Array.isArray(a.extras)) {
-          for (const ex of a.extras) total += (ex.count || 0);
+          for (const ex of a.extras) total += (Number(ex.count) || 0);
         }
         return total;
       }
 
-      const TOTAL_DOMESTIC_ALBUM_PHOTOS = ALL_PREFECTURES.reduce((sum, p) => sum + getAlbumTotalCount(p), 0);
+      function getTotalDomesticAlbumPhotos() {
+        return ALL_PREFECTURES.reduce((sum, p) => sum + getAlbumTotalCount(p), 0);
+      }
 
       const RAW_INITIAL_PHOTOS = PAYLOAD.rawInitialPhotos || [];
 
@@ -693,10 +723,16 @@
                   ${albumTotal > 0 ? `Googleフォト全<strong class="text-slate-700 mx-0.5">${albumTotal}</strong>枚 ・ ` : ''}記録スポット <strong class="text-slate-700">${st.photos.length}</strong>件${st.dates.length ? ` ・ 最新 ${escapeHtml(formatShortDate(st.dates[0]))}` : ''}
                 </p>
               </div>
-              <button type="button" data-add-to-pref="${escapeHtml(st.pref)}" class="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-indigo-700 transition" title="${escapeHtml(st.pref)}に写真を追加">
-                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
-                追加
-              </button>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" data-edit-album="${escapeHtml(st.pref)}" class="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-indigo-700 transition" title="${escapeHtml(st.pref)}のGoogleフォトアルバム設定">
+                  <i data-lucide="link" class="w-3.5 h-3.5"></i>
+                  <span class="hidden sm:inline">アルバム設定</span>
+                </button>
+                <button type="button" data-add-to-pref="${escapeHtml(st.pref)}" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-indigo-700 transition" title="${escapeHtml(st.pref)}に写真を追加">
+                  <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                  追加
+                </button>
+              </div>
             </div>
 
             ${prefAlbum ? `
@@ -1011,7 +1047,7 @@
         const totalVisited = ALL_PREFECTURES.filter((p) => allStats[p].photos.length > 0).length;
         document.getElementById('header-pref-count').textContent = String(totalVisited);
         document.getElementById('header-pref-bar').style.width = `${Math.round((totalVisited / 47) * 100)}%`;
-        document.getElementById('header-album-total').textContent = String(TOTAL_DOMESTIC_ALBUM_PHOTOS);
+        document.getElementById('header-album-total').textContent = String(getTotalDomesticAlbumPhotos());
 
         document.getElementById('unknown-badge-desktop').textContent = String(unknownPhotos.length);
         document.getElementById('unknown-badge-mobile').textContent = String(unknownPhotos.length);
@@ -1390,6 +1426,35 @@
         try {
           pendingThumbDataUrl = await resizeImageToDataUrl(file, 480, 0.78);
           updateThumbPreviewUI();
+
+          if (window.PhotoExifGeo) {
+            const buf = await file.arrayBuffer();
+            const exif = window.PhotoExifGeo.extractExifFromArrayBuffer(buf);
+            const notes = [];
+            if (exif.date) {
+              document.getElementById('field-date').value = exif.date;
+              notes.push(exif.date);
+            }
+            if (exif.lat !== null && exif.lon !== null) {
+              const detectedPref = window.PhotoExifGeo.findPrefectureFromCoords(exif.lat, exif.lon, EMBEDDED_JAPAN_GEO);
+              if (detectedPref && detectedPref !== '場所不明') {
+                document.getElementById('field-pref').value = detectedPref;
+                notes.push(detectedPref);
+              }
+              const cityEl = document.getElementById('field-city');
+              const spotEl = document.getElementById('field-spot');
+              if (!cityEl.value.trim()) {
+                const geo = await window.PhotoExifGeo.reverseGeocodeJapan(exif.lat, exif.lon);
+                if (geo.city) {
+                  cityEl.value = geo.city;
+                  if (!spotEl.value.trim()) spotEl.value = geo.city;
+                }
+              }
+            }
+            if (notes.length > 0) {
+              showToast(`📍 写真から自動入力: ${notes.join('・')}`);
+            }
+          }
         } catch (err) {
           showToast('画像の読み込みに失敗しました');
         }
@@ -1583,6 +1648,12 @@
           return;
         }
 
+        const editAlbumBtn = e.target.closest('[data-edit-album]');
+        if (editAlbumBtn) {
+          openAlbumModal(editAlbumBtn.dataset.editAlbum);
+          return;
+        }
+
         const dateChip = e.target.closest('[data-date-chip]');
         if (dateChip) {
           const val = dateChip.dataset.dateChip;
@@ -1646,9 +1717,15 @@
 
       document.getElementById('btn-retry-map').addEventListener('click', initMap);
 
-      // Export JSON
+      // Export JSON (v2: includes photos + custom prefecture album settings)
       document.getElementById('btn-export').addEventListener('click', () => {
-        const blob = new Blob([JSON.stringify(state.photos, null, 2)], { type: 'application/json' });
+        const payloadObj = {
+          version: 2,
+          exportedAt: new Date().toISOString(),
+          photos: state.photos,
+          customAlbums: customPrefAlbums
+        };
+        const blob = new Blob([JSON.stringify(payloadObj, null, 2)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
@@ -1660,7 +1737,7 @@
         showToast('バックアップJSONを保存しました');
       });
 
-      // Import JSON
+      // Import JSON (supports both v2 object and legacy v1 array)
       document.getElementById('btn-import').addEventListener('click', () => {
         document.getElementById('import-file-input').click();
       });
@@ -1672,15 +1749,29 @@
         reader.onload = (ev) => {
           try {
             const parsed = JSON.parse(String(ev.target.result || ''));
-            if (!Array.isArray(parsed) || parsed.length === 0 || !parsed[0].pref) {
+            let importedPhotos = null;
+            let importedAlbums = null;
+            if (Array.isArray(parsed) && parsed.length > 0 && parsed[0].pref) {
+              importedPhotos = parsed;
+            } else if (parsed && Array.isArray(parsed.photos) && parsed.photos.length > 0) {
+              importedPhotos = parsed.photos;
+              if (parsed.customAlbums && typeof parsed.customAlbums === 'object') {
+                importedAlbums = parsed.customAlbums;
+              }
+            } else {
               throw new Error('invalid');
             }
-            if (!confirm(`${parsed.length}件のデータで現在の記録を置き換えますか？`)) return;
-            state.photos = parsed;
+            if (!confirm(`${importedPhotos.length}件のデータで現在の記録を置き換えますか？`)) return;
+            state.photos = importedPhotos;
+            if (importedAlbums) {
+              customPrefAlbums = importedAlbums;
+              saveCustomAlbums();
+              rebuildPrefAlbums();
+            }
             savePhotos();
             populateYearFilter();
             renderAll();
-            showToast(`${parsed.length}件のデータを復元しました`);
+            showToast(`${importedPhotos.length}件のデータを復元しました`);
           } catch (err) {
             showToast('JSONファイルの形式が正しくありません');
           }
@@ -1691,8 +1782,11 @@
 
       // Reset with confirmation
       document.getElementById('btn-reset').addEventListener('click', () => {
-        if (!confirm('手動で追加・編集したメモや写真を消去し、初期データ（275件）に戻しますか？')) return;
+        if (!confirm('手動で追加・編集したメモや写真、カスタムアルバム設定を消去し、初期データに戻しますか？')) return;
         state.photos = buildInitialPhotos();
+        customPrefAlbums = {};
+        saveCustomAlbums();
+        rebuildPrefAlbums();
         state.selectedPref = '東京都';
         state.selectedDateFilter = null;
         state.selectedCityFilter = null;
@@ -1704,6 +1798,349 @@
         populateYearFilter();
         renderAll();
         showToast(`初期データ（${RAW_INITIAL_PHOTOS.length}件）に戻しました`);
+      });
+
+      // === Batch Photo EXIF GPS Import & Android Web Share Target ===
+      let batchImportItems = [];
+
+      function openBatchImportModal(options = {}) {
+        const modal = document.getElementById('batch-import-modal');
+        document.getElementById('batch-import-title').textContent = options.title || '写真から自動取り込み（GPS・撮影日判定）';
+        document.getElementById('batch-import-subtitle').textContent = options.subtitle || '写真を選ぶだけでGPS位置情報から都道府県と撮影日を自動判定します';
+        if (!options.keepItems) {
+          batchImportItems = [];
+          document.getElementById('batch-file-input').value = '';
+          renderBatchImportList();
+        }
+        modal.classList.remove('hidden');
+        if (window.lucide) lucide.createIcons({ nodes: [modal] });
+      }
+
+      function closeBatchImportModal() {
+        document.getElementById('batch-import-modal').classList.add('hidden');
+      }
+
+      function renderBatchImportList() {
+        const listEl = document.getElementById('batch-import-list');
+        const summaryEl = document.getElementById('batch-import-summary');
+        const saveBtn = document.getElementById('batch-import-save');
+
+        const selectedCount = batchImportItems.filter((it) => it.checked).length;
+        saveBtn.disabled = selectedCount === 0;
+        summaryEl.textContent = batchImportItems.length > 0
+          ? `${selectedCount} / ${batchImportItems.length}枚を選択中`
+          : '写真が選択されていません';
+
+        if (batchImportItems.length === 0) {
+          listEl.innerHTML = '';
+          return;
+        }
+
+        const prefOptionsHtml = (selected) =>
+          '<option value="場所不明"' + (selected === '場所不明' ? ' selected' : '') + '>場所不明</option>' +
+          ALL_PREFECTURES.map((p) => `<option value="${escapeHtml(p)}"${selected === p ? ' selected' : ''}>${escapeHtml(p)}</option>`).join('');
+
+        listEl.innerHTML = batchImportItems.map((it, idx) => `
+          <div class="rounded-xl border ${it.checked ? 'border-indigo-200 bg-white' : 'border-slate-200 bg-slate-50 opacity-60'} p-3 flex items-start gap-3 shadow-sm">
+            <input type="checkbox" data-batch-check="${idx}" ${it.checked ? 'checked' : ''} class="mt-1 rounded text-indigo-600 focus:ring-indigo-500" />
+            ${it.thumb
+              ? `<img src="${escapeHtml(it.thumb)}" alt="" class="w-14 h-14 rounded-lg object-cover border border-slate-200 shrink-0" />`
+              : `<div class="w-14 h-14 rounded-lg bg-slate-100 text-slate-400 flex items-center justify-center shrink-0"><i data-lucide="image" class="w-5 h-5"></i></div>`
+            }
+            <div class="flex-1 min-w-0 space-y-2">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <span class="text-xs font-bold text-slate-800 truncate">${escapeHtml(it.fileName)}</span>
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${it.hasGps ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'}">
+                  ${it.hasGps ? `📍 GPS判定 (${it.lat.toFixed(3)}, ${it.lon.toFixed(3)})` : 'GPSなし（手動選択可）'}
+                </span>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <select data-batch-pref="${idx}" class="px-2 py-1 text-xs border border-slate-200 rounded-lg bg-white">${prefOptionsHtml(it.pref)}</select>
+                <input type="date" data-batch-date="${idx}" value="${escapeHtml(it.date)}" class="px-2 py-1 text-xs border border-slate-200 rounded-lg bg-white" />
+                <input type="text" data-batch-city="${idx}" value="${escapeHtml(it.city)}" placeholder="市区町村" class="px-2 py-1 text-xs border border-slate-200 rounded-lg bg-white" />
+                <input type="text" data-batch-spot="${idx}" value="${escapeHtml(it.spot)}" placeholder="スポット名" class="px-2 py-1 text-xs border border-slate-200 rounded-lg bg-white" />
+              </div>
+              <input type="text" data-batch-memo="${idx}" value="${escapeHtml(it.memo)}" placeholder="メモ・GoogleフォトURL（任意）" class="w-full px-2.5 py-1 text-xs border border-slate-200 rounded-lg bg-white" />
+            </div>
+          </div>
+        `).join('');
+        if (window.lucide) lucide.createIcons({ nodes: [listEl] });
+      }
+
+      async function processBatchFiles(files, sharedMeta = null) {
+        const statusEl = document.getElementById('batch-import-status');
+        statusEl.textContent = `${files.length}枚の写真を解析中（GPS・撮影日を読み取っています）...`;
+        statusEl.classList.remove('hidden');
+
+        const parsedList = [];
+        for (const file of files) {
+          let exif = { date: '', timeStr: '', lat: null, lon: null };
+          try {
+            if (window.PhotoExifGeo) {
+              const buf = await file.arrayBuffer();
+              exif = window.PhotoExifGeo.extractExifFromArrayBuffer(buf);
+            }
+          } catch (e) {}
+
+          let thumb = '';
+          try {
+            thumb = await resizeImageToDataUrl(file, 480, 0.76);
+          } catch (e) {}
+
+          const fallbackDate = file.lastModified
+            ? toJstParts(new Date(file.lastModified).toISOString()).dateStr
+            : todayStr();
+          const hasGps = exif.lat !== null && exif.lon !== null;
+          let pref = '場所不明';
+          let city = '';
+
+          if (hasGps && window.PhotoExifGeo) {
+            pref = window.PhotoExifGeo.findPrefectureFromCoords(exif.lat, exif.lon, EMBEDDED_JAPAN_GEO);
+            const geo = await window.PhotoExifGeo.reverseGeocodeJapan(exif.lat, exif.lon);
+            if (geo && geo.city) city = geo.city;
+          }
+
+          const cleanBaseName = String(file.name || '写真').replace(/\.[^.]+$/, '');
+          parsedList.push({
+            checked: true,
+            fileName: file.name || '写真',
+            pref,
+            date: exif.date || fallbackDate,
+            timeStr: exif.timeStr || '',
+            city,
+            spot: city || (sharedMeta && sharedMeta.title) || cleanBaseName,
+            url: (sharedMeta && sharedMeta.url) || '',
+            memo: (sharedMeta && sharedMeta.text) || '',
+            thumb,
+            hasGps,
+            lat: exif.lat,
+            lon: exif.lon
+          });
+        }
+
+        batchImportItems = batchImportItems.concat(parsedList);
+        const gpsCount = parsedList.filter((it) => it.hasGps && it.pref !== '場所不明').length;
+        const firstDetected = parsedList.find((it) => it.pref && it.pref !== '場所不明');
+        statusEl.textContent = gpsCount > 0
+          ? `📍 ${parsedList.length}枚中 ${gpsCount}枚の撮影都道府県をGPSから自動判定しました！（内容を確認して「まとめて追加」を押してください）`
+          : `${parsedList.length}枚を読み込みました。GPS情報がない写真は都道府県を選んで追加できます。`;
+
+        if (firstDetected) {
+          state.selectedPref = firstDetected.pref;
+          state.selectedDateFilter = null;
+          state.selectedCityFilter = null;
+          state.activeTab = 'map';
+          renderAll();
+        }
+        renderBatchImportList();
+      }
+
+      document.getElementById('btn-open-batch-import').addEventListener('click', () => openBatchImportModal());
+      document.getElementById('batch-import-close').addEventListener('click', closeBatchImportModal);
+      document.getElementById('batch-import-cancel').addEventListener('click', closeBatchImportModal);
+      document.getElementById('batch-import-modal').addEventListener('click', (e) => {
+        if (e.target.id === 'batch-import-modal') closeBatchImportModal();
+      });
+
+      document.getElementById('batch-file-input').addEventListener('change', async (e) => {
+        const files = Array.from(e.target.files || []);
+        if (files.length === 0) return;
+        await processBatchFiles(files);
+        e.target.value = '';
+      });
+
+      document.getElementById('batch-import-list').addEventListener('input', (e) => {
+        const el = e.target;
+        if (el.dataset.batchPref !== undefined) batchImportItems[Number(el.dataset.batchPref)].pref = el.value;
+        if (el.dataset.batchDate !== undefined) batchImportItems[Number(el.dataset.batchDate)].date = el.value;
+        if (el.dataset.batchCity !== undefined) batchImportItems[Number(el.dataset.batchCity)].city = el.value;
+        if (el.dataset.batchSpot !== undefined) batchImportItems[Number(el.dataset.batchSpot)].spot = el.value;
+        if (el.dataset.batchMemo !== undefined) batchImportItems[Number(el.dataset.batchMemo)].memo = el.value;
+      });
+
+      document.getElementById('batch-import-list').addEventListener('change', (e) => {
+        const el = e.target;
+        if (el.dataset.batchCheck !== undefined) {
+          batchImportItems[Number(el.dataset.batchCheck)].checked = el.checked;
+          renderBatchImportList();
+        }
+      });
+
+      document.getElementById('batch-import-save').addEventListener('click', () => {
+        const chosen = batchImportItems.filter((it) => it.checked);
+        if (chosen.length === 0) return;
+        const now = Date.now();
+        let lastPref = state.selectedPref;
+        chosen.forEach((it, i) => {
+          const pref = it.pref || '場所不明';
+          if (pref !== '場所不明') lastPref = pref;
+          const memoVal = (it.memo || '').trim();
+          const urlFromMemo = /^https?:\/\//i.test(memoVal) ? memoVal : '';
+          state.photos.unshift({
+            id: `exif_${now}_${i}`,
+            pref,
+            city: (it.city || '').trim(),
+            spot: (it.spot || it.city || it.fileName || '写真').trim(),
+            rawLoc: [it.spot, it.city, pref].filter(Boolean).join(', '),
+            date: it.date || todayStr(),
+            timeStr: it.timeStr || '',
+            url: it.url || urlFromMemo,
+            memo: urlFromMemo ? '' : memoVal,
+            thumb: it.thumb || ''
+          });
+        });
+
+        state.selectedPref = lastPref;
+        state.selectedDateFilter = null;
+        state.selectedCityFilter = null;
+        savePhotos();
+        populateYearFilter();
+        closeBatchImportModal();
+        renderAll();
+        showToast(`${chosen.length}枚の写真をボックスへ追加しました！`);
+      });
+
+      // Consume pending Android Web Share Target payload (?shared=1)
+      async function consumePendingShareTarget() {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('shared') !== '1') return;
+        try {
+          window.history.replaceState({}, document.title, window.location.pathname);
+        } catch (e) {}
+        if (!('caches' in window)) return;
+        try {
+          const shareCache = await caches.open(SHARE_CACHE_NAME);
+          const metaRes = await shareCache.match('./_shared/meta.json');
+          if (!metaRes) return;
+          const meta = await metaRes.json();
+          const files = [];
+          for (const fMeta of (meta.files || [])) {
+            const fRes = await shareCache.match(fMeta.key);
+            if (!fRes) continue;
+            const blob = await fRes.blob();
+            const fileObj = new File([blob], fMeta.name || 'shared-photo.jpg', {
+              type: fMeta.type || blob.type || 'image/jpeg',
+              lastModified: fMeta.lastModified || Date.now()
+            });
+            files.push(fileObj);
+          }
+          await caches.delete(SHARE_CACHE_NAME);
+
+          if (files.length > 0) {
+            openBatchImportModal({
+              title: '📍 共有された写真の場所判定',
+              subtitle: 'Googleフォト等から共有された写真の撮影場所をGPSから判定しました'
+            });
+            await processBatchFiles(files, meta);
+          } else if (meta.url || meta.text) {
+            openPhotoModal({ defaultPref: state.selectedPref });
+            const sharedUrl = meta.url || (String(meta.text || '').match(/https?:\/\/\S+/) || [''])[0];
+            if (sharedUrl) document.getElementById('field-url').value = sharedUrl;
+            if (meta.title) document.getElementById('field-spot').value = meta.title;
+            showToast('共有リンクを取り込みました');
+          }
+        } catch (e) {
+          // ignore cache access issues
+        }
+      }
+
+      // === In-App Prefecture Album Editor ===
+      let editingAlbumExtras = [];
+
+      function renderAlbumExtrasInputs() {
+        const wrap = document.getElementById('album-extras-list');
+        if (editingAlbumExtras.length === 0) {
+          wrap.innerHTML = '<p class="text-[11px] text-slate-400">追加サブアルバムはありません</p>';
+          return;
+        }
+        wrap.innerHTML = editingAlbumExtras.map((ex, idx) => `
+          <div class="p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-1.5">
+            <div class="flex items-center gap-1.5">
+              <input type="text" data-extra-label="${idx}" value="${escapeHtml(ex.label || '')}" placeholder="ラベル（例: 2026年追加分）" class="flex-1 px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white" />
+              <input type="number" min="0" data-extra-count="${idx}" value="${Number(ex.count) || 0}" placeholder="枚数" class="w-16 px-2 py-1.5 text-xs border border-slate-200 rounded-lg bg-white" />
+              <button type="button" data-extra-remove="${idx}" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50" aria-label="削除">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+            <input type="url" data-extra-url="${idx}" value="${escapeHtml(ex.url || '')}" placeholder="https://photos.google.com/album/..." class="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white" />
+          </div>
+        `).join('');
+        if (window.lucide) lucide.createIcons({ nodes: [wrap] });
+      }
+
+      function openAlbumModal(pref) {
+        const modal = document.getElementById('album-modal');
+        const current = PREF_ALBUMS[pref] || { title: `【${pref}】アルバム`, url: '', count: 0, extras: [] };
+        document.getElementById('album-modal-title').textContent = `${pref}のGoogleフォト アルバム設定`;
+        document.getElementById('album-field-pref').value = pref;
+        document.getElementById('album-field-url').value = current.url || '';
+        document.getElementById('album-field-title').value = current.title || '';
+        document.getElementById('album-field-count').value = Number(current.count) || 0;
+        editingAlbumExtras = Array.isArray(current.extras) ? current.extras.map((x) => ({ ...x })) : [];
+        renderAlbumExtrasInputs();
+        modal.classList.remove('hidden');
+        if (window.lucide) lucide.createIcons({ nodes: [modal] });
+      }
+
+      function closeAlbumModal() {
+        document.getElementById('album-modal').classList.add('hidden');
+      }
+
+      document.getElementById('album-modal-close').addEventListener('click', closeAlbumModal);
+      document.getElementById('album-modal-cancel').addEventListener('click', closeAlbumModal);
+      document.getElementById('album-modal').addEventListener('click', (e) => {
+        if (e.target.id === 'album-modal') closeAlbumModal();
+      });
+
+      document.getElementById('album-add-extra').addEventListener('click', () => {
+        editingAlbumExtras.push({ label: '追加アルバム', count: 0, url: '' });
+        renderAlbumExtrasInputs();
+      });
+
+      document.getElementById('album-extras-list').addEventListener('input', (e) => {
+        const el = e.target;
+        if (el.dataset.extraLabel !== undefined) editingAlbumExtras[Number(el.dataset.extraLabel)].label = el.value;
+        if (el.dataset.extraCount !== undefined) editingAlbumExtras[Number(el.dataset.extraCount)].count = Number(el.value) || 0;
+        if (el.dataset.extraUrl !== undefined) editingAlbumExtras[Number(el.dataset.extraUrl)].url = el.value;
+      });
+
+      document.getElementById('album-extras-list').addEventListener('click', (e) => {
+        const rm = e.target.closest('[data-extra-remove]');
+        if (!rm) return;
+        editingAlbumExtras.splice(Number(rm.dataset.extraRemove), 1);
+        renderAlbumExtrasInputs();
+      });
+
+      document.getElementById('album-reset-default').addEventListener('click', () => {
+        const pref = document.getElementById('album-field-pref').value;
+        delete customPrefAlbums[pref];
+        saveCustomAlbums();
+        rebuildPrefAlbums();
+        closeAlbumModal();
+        renderAll();
+        showToast(`${pref}のアルバム設定を初期状態に戻しました`);
+      });
+
+      document.getElementById('album-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const pref = document.getElementById('album-field-pref').value;
+        const url = document.getElementById('album-field-url').value.trim();
+        const title = document.getElementById('album-field-title').value.trim() || `【${pref}】アルバム`;
+        const count = Number(document.getElementById('album-field-count').value) || 0;
+        const cleanExtras = editingAlbumExtras
+          .map((x) => ({ label: (x.label || '追加アルバム').trim(), count: Number(x.count) || 0, url: (x.url || '').trim() }))
+          .filter((x) => x.url);
+
+        if (url) {
+          customPrefAlbums[pref] = { title, url, count, ...(cleanExtras.length ? { extras: cleanExtras } : {}) };
+        } else {
+          customPrefAlbums[pref] = null;
+        }
+        saveCustomAlbums();
+        rebuildPrefAlbums();
+        closeAlbumModal();
+        renderAll();
+        showToast(`${pref}のアルバム設定を保存しました`);
       });
 
       // Resize handling
@@ -1720,6 +2157,7 @@
       populateYearFilter();
       renderAll();
       initMap();
+      consumePendingShareTarget();
     
   }
 

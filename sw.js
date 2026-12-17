@@ -1,9 +1,12 @@
-const CACHE_NAME = 'japan-photo-map-v1';
+const CACHE_NAME = 'japan-photo-map-v2';
+const SHARE_CACHE = 'japan-photo-map-share-v1';
+
 const APP_SHELL = [
   './',
   './index.html',
   './manifest.json',
   './japan-geo.js',
+  './exif-gps.js',
   './app.js',
   './data.enc.json',
   './icons/icon-192.png',
@@ -20,17 +23,73 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      Promise.all(
+        keys
+          .filter((k) => k !== CACHE_NAME && k !== SHARE_CACHE)
+          .map((k) => caches.delete(k))
+      )
     )
   );
   self.clients.claim();
 });
 
+async function handleShareTarget(request) {
+  try {
+    const formData = await request.formData();
+    const files = formData.getAll('photos').filter((f) => f && typeof f.arrayBuffer === 'function');
+    const title = String(formData.get('title') || '');
+    const text = String(formData.get('text') || '');
+    const url = String(formData.get('url') || '');
+
+    const shareCache = await caches.open(SHARE_CACHE);
+    const oldKeys = await shareCache.keys();
+    await Promise.all(oldKeys.map((k) => shareCache.delete(k)));
+
+    const fileMeta = [];
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      const key = `./_shared/file-${i}`;
+      await shareCache.put(
+        key,
+        new Response(f, {
+          headers: {
+            'Content-Type': f.type || 'image/jpeg',
+            'X-File-Name': encodeURIComponent(f.name || `photo-${i + 1}.jpg`)
+          }
+        })
+      );
+      fileMeta.push({
+        key,
+        name: f.name || `photo-${i + 1}.jpg`,
+        type: f.type || 'image/jpeg',
+        lastModified: f.lastModified || Date.now()
+      });
+    }
+
+    await shareCache.put(
+      './_shared/meta.json',
+      new Response(JSON.stringify({ title, text, url, files: fileMeta, ts: Date.now() }), {
+        headers: { 'Content-Type': 'application/json; charset=utf-8' }
+      })
+    );
+  } catch (e) {
+    // Redirect gracefully even if payload was empty
+  }
+  return Response.redirect('./?shared=1', 303);
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
+  const url = new URL(req.url);
+
+  // Android Web Share Target (Google Photos -> Share -> 写真マップ)
+  if (req.method === 'POST' && url.origin === self.location.origin && url.pathname.endsWith('/share-target')) {
+    event.respondWith(handleShareTarget(req));
+    return;
+  }
+
   if (req.method !== 'GET') return;
 
-  const url = new URL(req.url);
   const isSameOrigin = url.origin === self.location.origin;
 
   if (isSameOrigin) {
