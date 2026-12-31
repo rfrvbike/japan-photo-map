@@ -77,9 +77,52 @@
   #lock-screen {overflow:auto; background:#0f172a; z-index:100; position:fixed; inset:0}
   #lock-screen > div {margin:auto; max-height:100%; overflow-y:auto}
   #toast {z-index:110}
+  html:has(#preview-modal[open]) {overflow:hidden;overscroll-behavior:none}
+  #preview-modal {position:fixed;inset:0;width:100%;max-width:none;height:100vh;height:100dvh;max-height:none;margin:0;padding:0;border:0;background:#070b13;color:white;overflow:hidden;box-sizing:border-box;color-scheme:dark}
+  #preview-modal[open] {display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}
+  #preview-modal::backdrop {background:#070b13}
+  #preview-modal button,#preview-modal a {display:inline-flex;align-items:center;justify-content:center;cursor:pointer;border:0;min-height:42px;color:inherit;text-decoration:none;font-family:inherit;touch-action:manipulation}
+  #preview-modal button:focus-visible,#preview-modal a:focus-visible{outline:2px solid #b9bbff;outline-offset:-2px}
+  .pv-head,.pv-foot {background:#101621}
+  .pv-head {display:flex;align-items:center;gap:10px;padding:calc(10px + env(safe-area-inset-top)) 14px 12px;border-bottom:1px solid #ffffff16}
+  .pv-info {flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.4;overflow:hidden}
+  #preview-title {font-size:17px;font-weight:700;margin:0;overflow-x:auto;white-space:nowrap;scrollbar-width:none}
+  #preview-meta {font-size:12px;color:#c6cfdf;margin:3px 0 0;white-space:normal}
+  .pv-detail{display:block;max-height:8dvh;overflow:auto}
+  #preview-counter {font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums;color:#d5dafa}
+  #preview-close {font-size:28px;font-weight:300;background:#202838;width:42px;border-radius:50%;flex:none}
+  #preview-stage {position:relative;touch-action:pan-y pinch-zoom;overflow:hidden;user-select:none;-webkit-user-select:none}
+  #preview-body {position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+  #preview-body>img {width:100%;height:100%;object-fit:contain;pointer-events:none}
+  #preview-prev,#preview-next {position:absolute;top:50%;transform:translateY(-50%);background:#0a101da8;width:42px;border-radius:50%;font-size:36px;line-height:1;padding:0 0 5px}
+  #preview-prev {left:8px} #preview-next {right:8px}
+  #preview-modal button:disabled {visibility:hidden;pointer-events:none}
+  .pv-foot {padding:10px 12px calc(6px + env(safe-area-inset-bottom));border-top:1px solid #ffffff16}
+  #preview-filmstrip {display:flex;gap:6px;align-items:center;justify-content:center;max-width:100%;margin:auto}
+  #preview-filmstrip button {background:#1e293b;border-radius:8px;overflow:hidden;width:min(12vw,58px);padding:0;aspect-ratio:1;min-height:0;opacity:.62}
+  #preview-filmstrip img {width:100%;height:100%;object-fit:cover}
+  #preview-filmstrip [aria-current=true] {outline:2px solid #a5b4fc;outline-offset:1px;opacity:1}
+  #preview-footer-actions {display:flex;justify-content:space-evenly;align-items:center;gap:5px;margin-top:6px;font-size:12px;font-weight:600}
+  #preview-footer-actions button,#preview-external {background:transparent;color:#dae2f1;padding:0 4px}
+  #preview-body .pv-empty {text-align:center;max-width:350px;max-height:100%;overflow:auto;padding:12px 24px;font-size:13px;line-height:1.7;color:#c1cbe0}
+  .pv-empty strong {display:block;font-size:18px;color:white;margin-bottom:6px}
+  #preview-body .pv-empty button {background:#5552d9;border-radius:12px;margin-top:14px;padding:0 18px;color:white;font-weight:600}
+  #preview-body .pv-empty a {display:flex;color:#cccfff}
+  .pv-tools {display:flex;align-items:center;gap:8px;margin:10px 0 0}
+  .pv-tools button {min-height:42px;flex:1;font-size:13px;font-weight:700;color:#4238b5;background:#efefff;border-radius:12px;padding:6px}
+  .pv-tools button:first-child {background:#443acc;color:white}
+  #preview-caption {font-size:12px;color:#d2dae8;text-align:center;max-height:48px;overflow:auto;margin-bottom:8px;overflow-wrap:anywhere}
+  @media(max-height:510px) {
+    #preview-filmstrip button{width:min(10vw,34px);height:32px;min-height:0}
+    #preview-caption{max-height:18px;margin:0}
+    #preview-footer-actions button,#preview-external {min-height:32px}
+    .pv-detail{max-height:16px}
+    .pv-head {padding:3px 12px}.pv-foot {padding:0 8px}#preview-footer-actions{margin-top:0}
+    #preview-title{font-size:14px}#preview-meta{font-size:11px}
+  }
   </style>
 </head>
-<body data-version="JPM4a" class="locked min-h-screen flex flex-col bg-slate-50 text-slate-900">
+<body data-version="JPM5a" class="locked min-h-screen flex flex-col bg-slate-50 text-slate-900">
   <!-- Compact Single-Row Sticky Top Navigation -->
   <header class="bg-white/95 backdrop-blur-sm border-b border-slate-200 sticky top-0 z-30">
     <div class="max-w-7xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2 sm:gap-4">
@@ -393,50 +436,31 @@
   </div>
 
   <!-- Modal: Swipeable Spot / Photo Viewer -->
-  <div id="preview-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
-    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden flex flex-col max-h-[92vh]">
-      <div class="px-4 sm:px-5 py-3 border-b border-slate-100 flex items-center justify-between gap-2 shrink-0">
-        <div class="min-w-0 flex items-center gap-2.5">
-          <span id="preview-counter" class="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-xs font-bold shrink-0">1 / 1</span>
-          <div class="min-w-0">
-            <h3 id="preview-title" class="text-sm sm:text-base font-bold text-slate-900 truncate"></h3>
-            <p id="preview-meta" class="text-xs text-slate-500 truncate"></p>
-          </div>
-        </div>
-        <div class="flex items-center gap-1 shrink-0">
-          <button id="preview-edit-btn" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition" title="場所・メモを編集" aria-label="場所・メモを編集">
-            <i data-lucide="pencil" class="w-4 h-4"></i>
-          </button>
-          <button id="preview-close" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition" aria-label="閉じる">
-            <i data-lucide="x" class="w-5 h-5"></i>
-          </button>
-        </div>
+  <dialog id="preview-modal" class="hidden" aria-labelledby="preview-title">
+    <header class="pv-head">
+      <button id="preview-close" type="button" aria-label="閉じる">×</button>
+      <div class="pv-info" aria-live="polite" aria-atomic="true">
+        <h3 id="preview-title"></h3>
+        <p id="preview-meta"></p>
       </div>
-
-      <div id="preview-stage" class="relative flex-1 bg-slate-900 overflow-hidden select-none touch-pan-y min-h-[280px] sm:min-h-[340px] flex items-center justify-center">
-        <button id="preview-prev" type="button" class="absolute left-2 sm:left-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-white/90 hover:bg-white text-slate-800 shadow-lg flex items-center justify-center transition disabled:opacity-30 disabled:cursor-not-allowed" aria-label="前の写真へ">
-          <i data-lucide="chevron-left" class="w-5 h-5"></i>
-        </button>
-
-        <div id="preview-body" class="w-full h-full flex items-center justify-center p-4 sm:p-6 transition-transform duration-200 ease-out"></div>
-
-        <button id="preview-next" type="button" class="absolute right-2 sm:right-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-white/90 hover:bg-white text-slate-800 shadow-lg flex items-center justify-center transition disabled:opacity-30 disabled:cursor-not-allowed" aria-label="次の写真へ">
-          <i data-lucide="chevron-right" class="w-5 h-5"></i>
-        </button>
-
-        <div class="absolute bottom-2.5 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-slate-950/65 text-slate-200 text-[11px] font-medium pointer-events-none whitespace-nowrap">
-          ← 左右スワイプ・矢印キーで切替 →
-        </div>
-      </div>
-
-      <div class="px-4 py-3 bg-white border-t border-slate-100 space-y-2.5 shrink-0">
-        <div id="preview-footer-actions" class="flex flex-wrap items-center justify-between gap-2"></div>
-        <div id="preview-filmstrip" class="flex items-center gap-1.5 overflow-x-auto custom-scroll pb-1"></div>
-      </div>
+      <span id="preview-counter"></span>
+    </header>
+    <div id="preview-stage">
+      <div id="preview-body"></div>
+      <button id="preview-prev" type="button" aria-label="前の写真へ">‹</button>
+      <button id="preview-next" type="button" aria-label="次の写真へ">›</button>
     </div>
-  </div>
+    <footer class="pv-foot">
+      <p id="preview-caption" hidden></p>
+      <div id="preview-filmstrip" aria-label="写真一覧"></div>
+      <div id="preview-footer-actions">
+        <button type="button" data-gallery-import>＋ 写真を選ぶ</button>
+        <a id="preview-external" target="_blank" rel="noopener noreferrer">元の写真 ↗</a>
+        <button id="preview-edit-btn" type="button">場所を編集</button>
+      </div>
+    </footer>
+  </dialog>
 
-  <!-- Modal: Batch Photo EXIF GPS Import & Android Share Target -->
   <div id="batch-import-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4">
     <div class="bg-white rounded-t-2xl sm:rounded-2xl shadow-xl border border-slate-200 w-full max-w-2xl overflow-hidden max-h-[92vh] flex flex-col">
       <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2 shrink-0">
@@ -460,6 +484,7 @@
         </label>
 
         <div id="batch-import-status" class="hidden text-xs font-medium text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-xl px-3.5 py-2.5 flex items-center gap-2"></div>
+        <button id="gallery-apply" type="button" hidden data-apply-pref class="rounded-xl bg-indigo-100 text-indigo-800 w-full text-sm p-3"></button>
         <div id="batch-import-list" class="space-y-2.5"></div>
       </div>
 
@@ -549,7 +574,7 @@
         </label>
         <p id="device-note" class="text-xs text-slate-600" aria-live="polite">端末認証の対応状況を確認中です。</p>
         <p class="text-xs text-slate-600">合言葉は復旧に必要です。必ず別に保管してください。旧版からの移行時は先に他のタブを閉じてください。</p>
-        <p class="text-xs text-slate-500">共有した写真の一時ファイルは登録まで端末に平文で残ります。旧版の共有分は保全のため登録後も残ります。GPS判定は端末内で行います。<br>保護版 JPM4a ・ <span id="data-status">初期ファイル読込中</span>
+        <p class="text-xs text-slate-500">共有した写真の一時ファイルは登録まで端末に平文で残ります。旧版の共有分は保全のため登録後も残ります。GPS判定は端末内で行います。<br>保護版 JPM5a ・ <span id="data-status">初期ファイル読込中</span>
           <br><span id="worker-version" aria-live="polite">共有機能は未確認です</span></p>
 
         <p role="alert" id="unlock-error" class="hidden text-xs font-medium text-rose-600 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2"></p>
@@ -570,11 +595,11 @@
     <button id="device-skip" type="button" class="w-full py-2 mt-2 text-sm">設定せずに開く</button>
   </dialog>
   <script src="./japan-geo.js"></script>
-  <script src="./exif-gps.js?v=JPM4a"></script>
-  <script src="./vault.js?v=JPM4a"></script>
-  <script src="./inbox.js?v=JPM4a"></script>
-  <script src="./device.js?v=JPM4a"></script>
-  <script src="./app.js?v=JPM4a"></script>
+  <script src="./exif-gps.js?v=JPM5a"></script>
+  <script src="./vault.js?v=JPM5a"></script>
+  <script src="./inbox.js?v=JPM5a"></script>
+  <script src="./device.js?v=JPM5a"></script>
+  <script src="./app.js?v=JPM5a"></script>
 </body>
 </html>
 

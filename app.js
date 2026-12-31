@@ -1,4 +1,4 @@
-// JPM4a
+// JPM5a
 (function () {
   const byId = id => document.getElementById(id);
   let deferredInstallPrompt = null;
@@ -21,9 +21,9 @@
       clearTimeout(timeout);
       ch.port1.close();
       if (sw.controller !== target) return;
-      if (e.data === 'JPM4a') {
+      if (e.data === 'JPM5a') {
         verified = target;
-        swStatus.textContent = '共有機能 JPM4a 確認済み';
+        swStatus.textContent = '共有機能 JPM5a 確認済み';
       } else swStatus.textContent = '版が異なります。再読み込みしてください。';
     };
     target.postMessage({type:'JPM_VERSION'}, [ch.port2]);
@@ -803,33 +803,15 @@
               </div>
             </div>
 
+            <div class="pv-tools">
+              ${pictures(getCurrentAlbumList('pref')).length ? '<button type="button" data-gallery-play>写真を見る（'+pictures(getCurrentAlbumList('pref')).length+'枚）</button>':'<span class="text-xs text-slate-600">保存写真 0枚</span>'}
+              <button type="button" data-gallery-import>写真をまとめて選ぶ</button>
+            </div>
             ${prefAlbum ? `
-              <div class="space-y-1.5">
-                <a ${linkAttribute(prefAlbum.url)} target="_blank" rel="noopener noreferrer" class="w-full inline-flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold shadow-sm transition">
-                  <span class="inline-flex items-center gap-2 min-w-0">
-                    <i data-lucide="images" class="w-4 h-4 shrink-0"></i>
-                    <span class="truncate">Googleフォトでアルバムを開く（${prefAlbum.count}枚）</span>
-                  </span>
-                  <i data-lucide="external-link" class="w-3.5 h-3.5 opacity-80 shrink-0"></i>
-                </a>
-                ${Array.isArray(prefAlbum.extras) && prefAlbum.extras.length > 0 ? `
-                  <div class="flex flex-wrap gap-1.5">
-                    ${prefAlbum.extras.map((ex) => `
-                      <a ${linkAttribute(ex.url)} target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/80 text-[11px] font-semibold transition max-w-full">
-                        <i data-lucide="folder-plus" class="w-3 h-3 shrink-0"></i>
-                        <span class="truncate">${escapeHtml(ex.label)}（${ex.count}枚）</span>
-                        <i data-lucide="external-link" class="w-3 h-3 opacity-70 shrink-0"></i>
-                      </a>
-                    `).join('')}
-                  </div>
-                ` : ''}
-              </div>
-            ` : (st.photos.length > 0 ? `
-              <button type="button" data-open-album="${escapeHtml(st.pref)}" class="w-full inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold shadow-sm transition">
-                <i data-lucide="gallery-horizontal" class="w-4 h-4"></i>
-                <span>記録をスライドで見る</span>
-              </button>
-            ` : '')}
+            <div class="flex flex-wrap gap-3 text-xs text-indigo-600 font-semibold">
+              <a ${linkAttribute(prefAlbum.url)} target="_blank" rel="noopener noreferrer">Googleフォトでアルバムを開く（${prefAlbum.count}枚）↗</a>
+              ${(prefAlbum.extras||[]).map(ex=>`<a ${linkAttribute(ex.url)} target="_blank" rel="noopener noreferrer">${escapeHtml(ex.label)}（${ex.count}枚）↗</a>`).join('')}
+            </div>` : ''}
           </div>
         `;
 
@@ -1191,6 +1173,7 @@
           reader.onload = (ev) => {
             const img = new Image();
             img.onload = () => {
+              try {
               let w = img.width;
               let h = img.height;
               if (w > maxSize || h > maxSize) {
@@ -1208,6 +1191,7 @@
               const ctx = canvas.getContext('2d');
               ctx.drawImage(img, 0, 0, w, h);
               resolve(canvas.toDataURL('image/jpeg', quality));
+              } catch(error){reject(error);}
             };
             img.onerror = reject;
             img.src = String(ev.target.result || '');
@@ -1285,114 +1269,106 @@
         return list;
       }
 
-      function openAlbumViewer(list, startIndex = 0) {
-        if (!list || list.length === 0) return;
-        state.viewerList = list;
-        state.viewerIndex = Math.max(0, Math.min(startIndex, list.length - 1));
-        document.getElementById('preview-modal').classList.remove('hidden');
+      const viewer=byId('preview-modal');
+      let gallerySource=[],gesture=null;
+      const pictures=list=>list.filter(p=>p.thumb);
+      function openAlbumViewer(list,startIndex=0) {
+        const selected=list[startIndex];
+        if(!selected)return;
+        gallerySource=list;
+        state.viewerList=selected.thumb ? pictures(list) : [selected];
+        state.viewerIndex=state.viewerList.findIndex(x=>x.id===selected.id);
+        if(!viewer.open){
+          viewer.classList.remove('hidden');
+          viewer.showModal();
+        }
         renderAlbumSlide();
       }
-
-      function stepAlbum(delta) {
-        if (!state.viewerList.length) return;
-        const nextIdx = state.viewerIndex + delta;
-        if (nextIdx < 0 || nextIdx >= state.viewerList.length) return;
-        state.viewerIndex = nextIdx;
+      function stepAlbum(delta){
+        const n=state.viewerIndex+delta;
+        if(!viewer.open || !state.viewerList[n])return;
+        state.viewerIndex=n;
         renderAlbumSlide();
       }
-
-      function renderAlbumSlide() {
-        const list = state.viewerList;
-        const p = list[state.viewerIndex];
-        if (!p) return;
-
-        document.getElementById('preview-counter').textContent = `${state.viewerIndex + 1} / ${list.length}`;
-        document.getElementById('preview-title').textContent = p.spot || p.city || '名称未設定';
-        document.getElementById('preview-meta').textContent = `${p.pref}${p.city ? ' ' + p.city : ''} ・ ${formatJpDate(p.date)}${p.timeStr ? ' ' + p.timeStr : ''}`;
-
-        document.getElementById('preview-prev').disabled = state.viewerIndex <= 0;
-        document.getElementById('preview-next').disabled = state.viewerIndex >= list.length - 1;
-
-        const body = document.getElementById('preview-body');
-        body.style.transform = 'translateX(0px)';
-
-        const prefAlbum = PREF_ALBUMS[p.pref];
-        if (p.thumb) {
-          body.innerHTML = `
-            <div class="w-full flex flex-col items-center justify-center gap-3">
-              <img src="${escapeHtml(p.thumb)}" alt="${escapeHtml(p.spot)}" class="max-h-[46vh] max-w-full object-contain rounded-xl shadow-lg pointer-events-none" />
-              ${p.memo ? `<p class="text-xs sm:text-sm text-slate-200 bg-slate-800/80 px-3.5 py-2 rounded-xl max-w-md text-center">${escapeHtml(p.memo)}</p>` : ''}
-            </div>
-          `;
-        } else {
-          body.innerHTML = `
-            <div class="w-full max-w-md bg-gradient-to-br from-slate-800 via-indigo-950 to-slate-900 border border-white/15 rounded-2xl p-6 text-center text-white shadow-xl space-y-4">
-              <div class="w-14 h-14 rounded-2xl bg-indigo-500/20 border border-indigo-400/30 text-indigo-300 flex items-center justify-center mx-auto">
-                <i data-lucide="camera" class="w-7 h-7"></i>
-              </div>
-              <div class="space-y-1">
-                <span class="inline-block px-2.5 py-0.5 rounded-full bg-white/10 text-indigo-200 text-xs font-semibold">${escapeHtml(p.pref)}${p.city ? ' ・ ' + escapeHtml(p.city) : ''}</span>
-                <h4 class="text-lg font-bold text-white leading-snug">${escapeHtml(p.spot || p.city || '名称未設定')}</h4>
-                <p class="text-xs sm:text-sm text-slate-300">${escapeHtml(formatJpDate(p.date))}${p.timeStr ? ' ' + escapeHtml(p.timeStr) : ''}</p>
-              </div>
-              ${p.memo ? `<p class="text-xs sm:text-sm text-slate-200 bg-white/10 px-3.5 py-2 rounded-xl">${escapeHtml(p.memo)}</p>` : ''}
-              <div class="pt-1 flex flex-col sm:flex-row items-center justify-center gap-2">
-                ${p.url ? `
-                  <a ${linkAttribute(p.url)} target="_blank" rel="noopener noreferrer" class="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs sm:text-sm font-semibold shadow-md transition">
-                    <i data-lucide="external-link" class="w-4 h-4"></i>
-                    この写真を開く
-                  </a>
-                ` : ''}
-                ${prefAlbum ? `
-                  <a ${linkAttribute(prefAlbum.url)} target="_blank" rel="noopener noreferrer" class="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs sm:text-sm font-semibold transition">
-                    <i data-lucide="images" class="w-4 h-4"></i>
-                    ${escapeHtml(p.pref)}アルバム
-                  </a>
-                ` : ''}
-              </div>
-            </div>
-          `;
+      function renderAlbumSlide(){
+        const list=state.viewerList,i=state.viewerIndex,p=list[i];
+        if(!p)return;
+        gesture=null;
+        const place=[...new Set([p.pref,p.city].filter(Boolean))].join(' ・ ') || '撮影場所不明';
+        const spot=p.spot && ![p.pref,p.city].includes(p.spot) && !/\.(jpe?g|png|webp|heic|avif)$/i.test(p.spot)?p.spot:'';
+        const day=(p.timeStr?'':'記録日 ')+formatJpDate(p.date)+(p.timeStr?'  '+p.timeStr:'');
+        byId('preview-title').textContent=place;
+        const meta=byId('preview-meta'),detail=document.createElement('span');
+        detail.className='pv-detail';
+        detail.textContent=spot;
+        meta.replaceChildren(day,detail);
+        byId('preview-title').title=place;
+        byId('preview-title').scrollLeft=0;
+        byId('preview-counter').textContent=p.thumb?(i+1)+' / '+list.length:'画像なし';
+        const caption=byId('preview-caption');
+        caption.textContent=[p.rawLoc && !p.city && !spot?p.rawLoc:'',p.memo].filter(Boolean).join(' ・ ');
+        caption.hidden=!caption.textContent;
+        caption.scrollTop=0;
+        byId('preview-prev').disabled=i===0;
+        byId('preview-next').disabled=i===list.length-1;
+        const ext=byId('preview-external');
+        ext.hidden=true;
+        ext.removeAttribute('href');
+        if(p.url && linkAttribute(p.url).startsWith('href=')){
+          ext.href=p.url;
+          ext.hidden=false;
         }
-
-        const footerActions = document.getElementById('preview-footer-actions');
-        footerActions.innerHTML = `
-          <div class="text-xs text-slate-500 truncate max-w-[55%]">
-            ${escapeHtml(p.rawLoc || (p.pref + ' ' + p.spot))}
-          </div>
-          <div class="flex items-center gap-1.5">
-            ${p.url && p.thumb ? `<a ${linkAttribute(p.url)} target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition"><i data-lucide="external-link" class="w-3.5 h-3.5"></i>Googleフォト</a>` : ''}
-            <button type="button" data-step-album="-1" ${state.viewerIndex <= 0 ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40">前へ</button>
-            <button type="button" data-step-album="1" ${state.viewerIndex >= list.length - 1 ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold disabled:opacity-40">次へ</button>
-          </div>
-        `;
-
-        const filmstrip = document.getElementById('preview-filmstrip');
-        filmstrip.innerHTML = list.map((item, idx) => {
-          const active = idx === state.viewerIndex;
-          return `
-            <button type="button" data-filmstrip-idx="${idx}" class="shrink-0 px-2.5 py-1.5 rounded-lg border text-left transition max-w-[140px] ${
-              active
-                ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-                : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-indigo-300'
-            }">
-              <div class="text-[11px] font-bold truncate">${escapeHtml(item.spot || item.city || '写真')}</div>
-              <div class="text-[10px] ${active ? 'text-indigo-100' : 'text-slate-400'}">${escapeHtml(item.date)}</div>
-            </button>
-          `;
-        }).join('');
-
-        const activeChip = filmstrip.querySelector(`[data-filmstrip-idx="${state.viewerIndex}"]`);
-        if (activeChip && activeChip.scrollIntoView) {
-          activeChip.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+        const body=byId('preview-body');
+        body.style.transform='';
+        body.replaceChildren();
+        const strip=byId('preview-filmstrip');
+        strip.replaceChildren();
+        if(p.thumb){
+          const img=new Image();
+          img.alt=place+' '+spot+' '+day;
+          img.draggable=false;
+          img.onerror=()=>{
+            if(img.parentNode===body)body.textContent='画像を表示できません。';
+          };
+          img.src=p.thumb;
+          body.append(img);
+          const first=Math.max(0,Math.min(i-3,list.length-7));
+          for(let k=first;k<Math.min(list.length,first+7);k++){
+            const button=document.createElement('button'), small=new Image(), item=list[k];
+            button.type='button';
+            button.dataset.filmstripIdx=String(k);
+            button.setAttribute('aria-label',(k+1)+'枚目 '+[item.pref,item.city,item.spot].filter(Boolean).join(' '));
+            button.setAttribute('aria-current',String(i===k));
+            small.alt='';
+            small.src=item.thumb;
+            button.append(small);
+            strip.append(button);
+          }
+        }else{
+          const count=pictures(gallerySource).length;
+          const link=PREF_ALBUMS[p.pref]?.url;
+          body.innerHTML=`<div class="pv-empty"><strong>この記録には画像がありません</strong>
+            <p>端末の写真をまとめて選ぶと、次回からこの画面で左右にスワイプして見られます。</p>
+            <button type="button" data-gallery-import>写真をまとめて選ぶ</button>
+            ${count?'<button type="button" data-gallery-play>保存写真を見る（'+count+'枚）</button>':'<p>表示できる写真 0枚</p>'}
+            ${link?'<a '+linkAttribute(link)+' target="_blank" rel="noopener noreferrer">元のアルバム ↗</a>':''}</div>`;
         }
-
-        if (window.lucide) lucide.createIcons({ nodes: [document.getElementById('preview-modal')] });
       }
-
-      function closePreviewModal() {
-        document.getElementById('preview-modal').classList.add('hidden');
+      function clearViewer(){
+        gesture=null;
+        viewer.classList.add('hidden');
+        byId('preview-body').replaceChildren();
+        byId('preview-filmstrip').replaceChildren();
+        byId('preview-external').removeAttribute('href');
+        state.viewerList=[];
+        gallerySource=[];
       }
-
+      function closePreviewModal(){
+        if(viewer.open)viewer.close();
+        clearViewer();
+      }
+      viewer.addEventListener('close',()=>{if(!viewer.open)clearViewer();});
+      viewer.addEventListener('cancel',e=>{e.preventDefault();closePreviewModal();});
       // Event Listeners
       function switchTab(tab) {
         state.activeTab = tab;
@@ -1553,11 +1529,6 @@
           closePreviewModal();
           return;
         }
-        const stepBtn = e.target.closest('[data-step-album]');
-        if (stepBtn) {
-          stepAlbum(Number(stepBtn.dataset.stepAlbum));
-          return;
-        }
         const stripBtn = e.target.closest('[data-filmstrip-idx]');
         if (stripBtn) {
           state.viewerIndex = Number(stripBtn.dataset.filmstripIdx);
@@ -1565,60 +1536,57 @@
         }
       });
 
-      // Swipe handling on #preview-stage
-      (function setupAlbumSwipe() {
-        const stage = document.getElementById('preview-stage');
-        const body = document.getElementById('preview-body');
-        let startX = 0;
-        let startY = 0;
-        let deltaX = 0;
-        let dragging = false;
-
-        function onStart(x, y, target) {
-          if (target && target.closest('button, a')) return;
-          startX = x;
-          startY = y;
-          deltaX = 0;
-          dragging = true;
-          body.style.transition = 'none';
+      // Transform only the image. Keep the location and time anchored during a gesture.
+      (function setupSwipe(){
+        const stage=byId('preview-stage'),body=byId('preview-body');
+        // A tap following a drag may not synthesize click. Handle a short
+        // single touch on the arrow once, leaving keyboard and mouse to click.
+        let tap=null;
+        viewer.addEventListener('touchstart',e=>{
+          const arrow=e.target.closest('#preview-prev,#preview-next');
+          const first=e.touches[0];
+          tap=arrow && !arrow.disabled && e.touches.length===1
+            ? {arrow,id:first.identifier,x:first.clientX,y:first.clientY} : null;
+        },{passive:true});
+        viewer.addEventListener('touchcancel',()=>{tap=null;},{passive:true});
+        viewer.addEventListener('touchend',e=>{
+          const a=tap;
+          tap=null;
+          if(!a || !e.cancelable || e.touches.length)return;
+          const end=e.changedTouches[0];
+          if(!end || end.identifier!==a.id)return;
+          e.preventDefault();
+          if(Math.hypot(end.clientX-a.x,end.clientY-a.y)<12 && !a.arrow.disabled)a.arrow.click();
+        },{passive:false});
+        function reset(){
+          gesture=null;
+          body.style.transform='';
         }
-        function onMove(x, y) {
-          if (!dragging) return;
-          const dx = x - startX;
-          const dy = y - startY;
-          if (Math.abs(dx) > Math.abs(dy)) {
-            deltaX = dx;
-            body.style.transform = `translateX(${dx * 0.45}px)`;
-          }
+        viewer.addEventListener('pointerdown',e=>{
+          if(!e.isPrimary)reset();
+        },true);
+        stage.addEventListener('pointerdown',e=>{
+          if(!e.isPrimary || gesture){reset();return;}
+          if(e.button!==0 || e.target.closest('a,button') || state.viewerList.length<2)return;
+          gesture={id:e.pointerId,x:e.clientX,y:e.clientY};
+          stage.setPointerCapture(e.pointerId);
+        });
+        stage.addEventListener('pointermove',e=>{
+          if(gesture?.id!==e.pointerId)return;
+          const dx=e.clientX-gesture.x,dy=e.clientY-gesture.y;
+          if(Math.abs(dy)>14 && Math.abs(dy)>Math.abs(dx)){reset();return;}
+          if(Math.abs(dx)>8)body.style.transform='translateX('+Math.round(dx*.45)+'px)';
+        });
+        stage.addEventListener('pointerup',e=>{
+          if(gesture?.id!==e.pointerId)return;
+          const dx=e.clientX-gesture.x,dy=e.clientY-gesture.y;
+          reset();
+          if(Math.abs(dx)>=38 && Math.abs(dx)>Math.abs(dy)*1.35)stepAlbum(dx<0?1:-1);
+        });
+        for(const name of ['pointercancel','lostpointercapture']){
+          stage.addEventListener(name,e=>{if(gesture?.id===e.pointerId)reset();});
         }
-        function onEnd() {
-          if (!dragging) return;
-          dragging = false;
-          body.style.transition = 'transform 200ms ease-out';
-          if (deltaX <= -45 && state.viewerIndex < state.viewerList.length - 1) {
-            stepAlbum(1);
-          } else if (deltaX >= 45 && state.viewerIndex > 0) {
-            stepAlbum(-1);
-          } else {
-            body.style.transform = 'translateX(0px)';
-          }
-          deltaX = 0;
-        }
-
-        stage.addEventListener('touchstart', (e) => {
-          if (e.touches.length === 1) onStart(e.touches[0].clientX, e.touches[0].clientY, e.target);
-        }, { passive: true });
-        stage.addEventListener('touchmove', (e) => {
-          if (e.touches.length === 1) onMove(e.touches[0].clientX, e.touches[0].clientY);
-        }, { passive: true });
-        stage.addEventListener('touchend', onEnd);
-        stage.addEventListener('touchcancel', onEnd);
-
-        stage.addEventListener('mousedown', (e) => onStart(e.clientX, e.clientY, e.target));
-        window.addEventListener('mousemove', (e) => { if (dragging) onMove(e.clientX, e.clientY); });
-        window.addEventListener('mouseup', () => { if (dragging) onEnd(); });
       })();
-
       // Keyboard shortcuts
       document.addEventListener('keydown', (e) => {
         if (busy) return;
@@ -1723,10 +1691,18 @@
           return;
         }
 
-        const openAlbumBtn = e.target.closest('[data-open-album]');
-        if (openAlbumBtn) {
-          const list = getCurrentAlbumList('pref');
-          openAlbumViewer(list, 0);
+        if(e.target.closest('[data-gallery-play]')){
+          const list=pictures(viewer.open?gallerySource:getCurrentAlbumList('pref'));
+          if(list.length)openAlbumViewer(list);
+          return;
+        }
+        if(e.target.closest('[data-gallery-import]')){
+          const current=viewer.open?state.viewerList[state.viewerIndex]:null;
+          const pref=current?.pref || state.selectedPref;
+          if(viewer.open)closePreviewModal();
+          openBatchImportModal({gallery:pref,focusId:current && !current.thumb ?current.id:null,
+            title:'写真を選んで連続表示',
+            subtitle:(ALL_PREFECTURES.includes(pref)?'GPSで判定できない写真は「'+pref+'」を仮選択します。':'新規写真には都道府県の指定が必要です。')+'保存するのは閲覧用の縮小画像です。'});
           return;
         }
 
@@ -1820,11 +1796,130 @@
 
       // === Batch Photo EXIF GPS Import & Android Web Share Target ===
       let batchImportItems = [];
+      let galleryPref='',focusRecord=null;
+      function clearApproval(it){
+        it.approved=it.accepted=it.prefOK='';
+      }
+      function recordKey(p){
+        return JSON.stringify([p.id,p.date,p.timeStr,p.pref,p.city,p.spot,p.rawLoc]);
+      }
+      function draftKey(it){
+        return JSON.stringify([it.pref,it.date,it.city,it.spot,it.memo,it.target]);
+      }
+      function suggestRecords(){
+        const chosen=batchImportItems; // Include excluded files so ambiguity never silently disappears.
+        for(const it of batchImportItems){
+          const same=p=>p.date===it.originalDate && p.timeStr===it.timeStr;
+          const hits=it.checked && it.originalDate && it.timeStr ? state.photos.filter(same) : [];
+          const only=hits.length===1 && !hits[0].thumb &&
+            chosen.filter(o=>o.originalDate===it.originalDate && o.timeStr===it.timeStr).length===1;
+          const hint=only && (!it.gpsPref || hits[0].pref===it.gpsPref) ? hits[0].id : '';
+          if(hint!==it.suggested)clearApproval(it);
+          it.suggested=hint;
+        }
+      }
+      const conflict=(it,p)=>Boolean((it.gpsPref && it.gpsPref!==p.pref) ||
+        (it.originalDate && it.originalDate!==p.date) || (it.timeStr && it.timeStr!==p.timeStr));
+      const locationLabel=p=>[p.pref,p.city,p.spot||p.rawLoc,p.date,p.timeStr].filter(Boolean).join(' ');
+      function matchOptions(it,idx){
+        const choices=state.photos.filter(p=>!p.thumb);
+        const picked=choices.find(p=>p.id===it.target);
+        const suggestion=choices.find(p=>p.id===it.suggested);
+        const rank=p=>p===suggestion?0:p.id===focusRecord?1:p.pref===it.pref?2:3;
+        choices.sort((a,b)=>rank(a)-rank(b));
+        const option=p=>'<option value="'+escapeHtml(p.id)+'" '+(p===picked?'selected':'')+'>'+
+          escapeHtml(locationLabel(p))+'</option>';
+        const box=(key,on,caption)=>`<label class="block py-2"><input type="checkbox" data-${key}="${idx}" ${on?'checked':''}> ${caption}</label>`;
+        const warn=picked && conflict(it,picked);
+        return `<div class="text-xs font-medium text-indigo-700" style="overflow-wrap:anywhere">
+          <p>写真　${escapeHtml(it.originalDate?it.originalDate+' '+(it.timeStr||'時刻不明'):'撮影日時不明')} ／ GPS　${escapeHtml(it.gpsPref||'県不明')}</p>
+          ${suggestion?`<p data-suggestion="${idx}">候補（${it.gpsPref?'日時と県が一致':'日時のみ一致・県は未確認'}） ${escapeHtml(locationLabel(suggestion))}</p>`:''}
+          ${choices.length?`<select aria-label="写真の保存先" data-match="${idx}" class="border rounded-lg p-2 my-1 w-full min-w-0 bg-white"><option value="">新しい写真として追加</option>${choices.map(option).join('')}</select>`:''}
+          ${picked?`<p>保存先　${escapeHtml(locationLabel(picked))}</p>
+            ${warn?'<div class="text-red-700">写真と記録の日時または県が異なります。'+box('accept-diff',it.accepted,'相違を了承し、記録の情報を使う')+'</div>':''}
+            ${box('confirm-match',it.approved,'この記録に画像だけを追加する')}`:
+            `<p>${it.dateEdited?'指定した記録日':it.originalDate?'撮影日を使用':it.fileDate?'記録日はファイル更新日（変更可）':'記録日は取込日（変更可）'}</p>
+             ${!ALL_PREFECTURES.includes(it.pref)?'都道府県を選んでください。':!it.gpsPref || it.pref!==it.gpsPref?box('confirm-pref',it.prefOK,(it.gpsPref?'GPSと異なる県':'仮選択')+'「'+escapeHtml(it.pref)+'」で登録する'):''}`}
+          </div>`;
+      }
+      const requiresPref=it=>!it.gpsPref || it.pref!==it.gpsPref;
+      function bulkTargets(){
+        if(!ALL_PREFECTURES.includes(galleryPref))return [];
+        return batchImportItems.filter(it=>it.checked && !it.target && !it.gpsPref &&
+          it.pref===galleryPref && it.prefOK!==draftKey(it));
+      }
+      function updateBulk(){
+        const b=byId('gallery-apply');
+        const count=galleryPref?bulkTargets().length:0;
+        b.hidden=!count;
+        b.disabled=batchPending;
+        b.textContent='新規の仮選択 '+count+'枚に「'+galleryPref+'」を適用';
+      }
+      byId('gallery-apply').onclick=()=>{
+        const items=bulkTargets();
+        if(!galleryPref || !items.length || batchPending)return;
+        const files=items.map(it=>(batchImportItems.indexOf(it)+1)+'枚目　'+it.fileName).join('\n');
+        if(!confirm('次の新規写真 '+items.length+'枚の県を「'+galleryPref+'」に確定しますか？\n'+files))return;
+        for(const it of items)it.prefOK=draftKey(it);
+        renderBatchImportList();
+      };
+      async function saveGallery(chosen,next){
+        if(chosen.reduce((size,it)=>size+it.thumb.length,0)>20000000)
+          throw Error('選んだ画像の容量が大きいため、枚数を減らして分けて保存してください。');
+        const ids=[],seen=new Set(next.photos.filter(p=>p.thumb).map(p=>p.thumb));
+        let duplicates=0;
+        for(const it of chosen){
+          if(!it.thumb)throw Error('画像を読み込めません。選択し直してください。');
+          if(seen.has(it.thumb))duplicates++;
+          seen.add(it.thumb);
+          if(it.target){
+            const old=next.photos.find(p=>p.id===it.target);
+            if(!old || old.thumb)
+              throw Error('同じ記録への重複や画像の上書きはできません。保存先を確認してください。');
+            const key=recordKey(old);
+            if(it.approved!==key || (conflict(it,old) && it.accepted!==key)){
+              clearApproval(it);
+              renderBatchImportList();
+              throw Error(it.fileName+' の保存先・日時・撮影地を確認してください。相違がある場合は個別の了承が必要です。');
+            }
+            old.thumb=it.thumb;
+            ids.push(old.id);
+          }else{
+            if(!ALL_PREFECTURES.includes(it.pref))throw Error(it.fileName+' の都道府県を選択してください。場所不明は通常の写真取込で登録できます。');
+            if(requiresPref(it) && it.prefOK!==draftKey(it))
+              throw Error(it.fileName+' の仮選択の県または変更後の県を確認してください。');
+            const id=crypto.randomUUID(),pref=it.pref||'場所不明',city=it.city.trim(),spot=it.spot.trim();
+            if(!it.date)throw Error('記録日を入力してください。');
+            next.photos.push({id,pref,city,spot,date:it.date,timeStr:it.timeStr||'',memo:it.memo.trim(),thumb:it.thumb,url:/^https:\/\/\S+$/i.test(it.memo.trim())?it.memo.trim():'',
+              rawLoc:[pref,city].filter(Boolean).join(' ')});
+            ids.push(id);
+          }
+        }
+        const pairs=chosen.filter(i=>i.target).length;
+        const message=['既存の記録に画像を追加 '+pairs+'枚、新規 '+(chosen.length-pairs)+'枚。',
+          duplicates?'同じ画像の可能性がある写真が'+duplicates+'枚あります。':'',
+          '保存先と撮影地を確認しましたか？'].filter(Boolean).join('\n');
+        if(!confirm(message))return;
+        let complete=false;
+        await persist(next,chosen.length+'枚を保存しました',()=>{
+          closeBatchImportModal();
+          complete=true;
+        });
+        if(complete){
+          const saved=ids.map(id=>state.photos.find(p=>p.id===id)).filter(Boolean)
+            .sort((a,b)=>(b.date+(b.timeStr||'')).localeCompare(a.date+(a.timeStr||'')));
+          openAlbumViewer(saved);
+        }
+      }
+
 
       function openBatchImportModal(options = {}) {
         ++batchToken;
         batchPending = false;
         batchShare = options.share || null;
+        galleryPref=options.gallery||'';
+        focusRecord=options.focusId||null;
+        byId('batch-import-save').textContent=galleryPref?'保存して見る':'ボックスにまとめて追加';
         byId('batch-import-status').classList.add('hidden');
         byId('batch-file-input').disabled = !!batchShare;
         byId('batch-file-input').parentElement.hidden = !!batchShare;
@@ -1845,6 +1940,7 @@
         batchPending = false;
         batchImportItems = [];
         batchShare = null;
+        galleryPref='';focusRecord=null;
         byId('batch-import-list').replaceChildren();
         byId('batch-import-modal').classList.add('hidden');
       }
@@ -1854,6 +1950,7 @@
         const summaryEl = document.getElementById('batch-import-summary');
         const saveBtn = document.getElementById('batch-import-save');
 
+        updateBulk();
         const selectedCount = batchImportItems.filter((it) => it.checked).length;
         saveBtn.disabled = batchPending || selectedCount === 0;
         summaryEl.textContent = batchImportItems.length > 0
@@ -1866,6 +1963,7 @@
         }
 
         const prefOptionsHtml = (selected) =>
+          (!ALL_PREFECTURES.includes(selected) && selected!=='場所不明'?'<option selected>'+escapeHtml(selected)+'</option>':'')+
           '<option value="場所不明"' + (selected === '場所不明' ? ' selected' : '') + '>場所不明</option>' +
           ALL_PREFECTURES.map((p) => `<option value="${escapeHtml(p)}"${selected === p ? ' selected' : ''}>${escapeHtml(p)}</option>`).join('');
 
@@ -1883,13 +1981,14 @@
                   ${it.hasGps ? `📍 GPS判定 (${it.lat.toFixed(3)}, ${it.lon.toFixed(3)})` : 'GPSなし（手動選択可）'}
                 </span>
               </div>
-              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              ${galleryPref?matchOptions(it,idx):''}
+              <div ${it.target?'hidden':''} class="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <select data-batch-pref="${idx}" class="px-2 py-1 text-xs border border-slate-200 rounded-lg bg-white">${prefOptionsHtml(it.pref)}</select>
                 <input type="date" data-batch-date="${idx}" value="${escapeHtml(it.date)}" class="px-2 py-1 text-xs border border-slate-200 rounded-lg bg-white" />
                 <input type="text" data-batch-city="${idx}" value="${escapeHtml(it.city)}" placeholder="市区町村" class="px-2 py-1 text-xs border border-slate-200 rounded-lg bg-white" />
                 <input type="text" data-batch-spot="${idx}" value="${escapeHtml(it.spot)}" placeholder="スポット名" class="px-2 py-1 text-xs border border-slate-200 rounded-lg bg-white" />
               </div>
-              <input type="text" data-batch-memo="${idx}" value="${escapeHtml(it.memo)}" placeholder="メモ・GoogleフォトURL（任意）" class="w-full px-2.5 py-1 text-xs border border-slate-200 rounded-lg bg-white" />
+              <input ${it.target?'hidden':''} type="text" data-batch-memo="${idx}" value="${escapeHtml(it.memo)}" placeholder="メモ・GoogleフォトURL（任意）" class="w-full px-2.5 py-1 text-xs border border-slate-200 rounded-lg bg-white" />
             </div>
           </div>
         `).join('');
@@ -1899,6 +1998,7 @@
       async function processBatchFiles(files, sharedMeta = null) {
         const token = ++batchToken;
         batchPending = true;
+        updateBulk();
         byId('batch-import-save').disabled = true;
         const statusEl = byId('batch-import-status');
         try {
@@ -1911,13 +2011,14 @@
             try {
               if (window.PhotoExifGeo) {
                 const buf = await file.arrayBuffer();
-                exif = window.PhotoExifGeo.extractExifFromArrayBuffer(buf);
+                exif = window.PhotoExifGeo.extractExifFromArrayBuffer(buf,Boolean(galleryPref));
               }
             } catch (e) {}
 
             let thumb = '';
             try {
-              thumb = await resizeImageToDataUrl(file, 480, 0.76);
+              thumb = await resizeImageToDataUrl(file, galleryPref?1280:480, galleryPref ? .82 : .76);
+              if(galleryPref && thumb.length>480000)thumb=await resizeImageToDataUrl(file,960,.74);
               if (!thumb.startsWith('data:image/')) throw Error();
             } catch {
               if (token === batchToken) statusEl.textContent = '画像を読み込めませんでした。今回の選択分は登録せず、共有データも残しました。JPEGなどでお試しください。';
@@ -1932,19 +2033,24 @@
             let city = '';
 
             if (hasGps && window.PhotoExifGeo) {
-              pref = window.PhotoExifGeo.findPrefectureFromCoords(exif.lat, exif.lon, EMBEDDED_JAPAN_GEO);
+              pref = window.PhotoExifGeo.findPrefectureFromCoords(exif.lat, exif.lon, EMBEDDED_JAPAN_GEO,Boolean(galleryPref));
 
             }
 
             const cleanBaseName = String(file.name || '写真').replace(/\.[^.]+$/, '');
+            const gpsPref=ALL_PREFECTURES.includes(pref)?pref:'';
+            if(galleryPref && !gpsPref)pref=ALL_PREFECTURES.includes(galleryPref)?galleryPref:'場所不明';
             parsedList.push({
+              originalDate:exif.date||'',gpsPref,fileDate:!!file.lastModified,
+              target:'',
+
               checked: true,
               fileName: file.name || '写真',
               pref,
               date: exif.date || fallbackDate,
               timeStr: exif.timeStr || '',
               city,
-              spot: city || (sharedMeta && sharedMeta.title) || cleanBaseName,
+              spot: galleryPref ? '' : city || (sharedMeta && sharedMeta.title) || cleanBaseName,
               url: (sharedMeta && sharedMeta.url) || '',
               memo: (sharedMeta && sharedMeta.text) || '',
               thumb,
@@ -1956,12 +2062,14 @@
 
           if (token !== batchToken) return;
           batchImportItems = batchImportItems.concat(parsedList);
+          if(galleryPref)suggestRecords();
           const gpsCount = parsedList.filter((it) => it.hasGps && it.pref !== '場所不明').length;
 
           statusEl.textContent = gpsCount > 0
             ? `📍 ${parsedList.length}枚中 ${gpsCount}枚の撮影都道府県をGPSから自動判定しました！（内容を確認して「まとめて追加」を押してください）`
             : `${parsedList.length}枚を読み込みました。GPS情報がない写真は都道府県を選んで追加できます。`;
 
+          if(galleryPref)statusEl.textContent='写真ごとに保存先を選んでください。新規の仮選択はまとめて確定できます。';
         } catch {
           if (token === batchToken) statusEl.textContent = '解析に失敗しました。もう一度選択してください。';
         } finally {
@@ -1989,15 +2097,45 @@
 
       document.getElementById('batch-import-list').addEventListener('input', (e) => {
         const el = e.target;
+        const d=el.dataset;
+        const row=d.batchCity??d.batchSpot??d.batchMemo??d.batchDate??d.batchPref;
+        if(galleryPref && row!==undefined){
+          clearApproval(batchImportItems[Number(row)]);
+          const check=byId('batch-import-list').querySelector('[data-confirm-pref="'+row+'"]');
+          if(check)check.checked=false;
+        }
         if (el.dataset.batchPref !== undefined) batchImportItems[Number(el.dataset.batchPref)].pref = el.value;
         if (el.dataset.batchDate !== undefined) batchImportItems[Number(el.dataset.batchDate)].date = el.value;
         if (el.dataset.batchCity !== undefined) batchImportItems[Number(el.dataset.batchCity)].city = el.value;
         if (el.dataset.batchSpot !== undefined) batchImportItems[Number(el.dataset.batchSpot)].spot = el.value;
         if (el.dataset.batchMemo !== undefined) batchImportItems[Number(el.dataset.batchMemo)].memo = el.value;
+        if(galleryPref && row!==undefined)updateBulk();
       });
 
       document.getElementById('batch-import-list').addEventListener('change', (e) => {
         const el = e.target;
+        if(galleryPref){
+          const d=el.dataset;
+          const index=d.match??d.batchPref??d.batchDate??d.batchCheck??d.confirmMatch??d.confirmPref??d.acceptDiff;
+          if(index===undefined)return;
+          const it=batchImportItems[Number(index)];
+          const p=it.target && state.photos.find(r=>r.id===it.target);
+          if(d.confirmMatch!==undefined || d.acceptDiff!==undefined || d.confirmPref!==undefined){
+            if(d.confirmMatch!==undefined)it.approved=el.checked && p ? recordKey(p) : '';
+            if(d.acceptDiff!==undefined)it.accepted=el.checked && p ? recordKey(p) : '';
+            if(d.confirmPref!==undefined)it.prefOK=el.checked ? draftKey(it) : '';
+            updateBulk();
+            return;
+          }
+          clearApproval(it);
+          if(d.batchCheck!==undefined)it.checked=el.checked;
+          if(d.match!==undefined)it.target=el.value;
+          if(d.batchPref!==undefined)it.pref=el.value;
+          if(d.batchDate!==undefined){it.date=el.value;it.dateEdited=true;}
+          suggestRecords();
+          renderBatchImportList();
+          return;
+        }
         if (el.dataset.batchCheck !== undefined) {
           batchImportItems[Number(el.dataset.batchCheck)].checked = el.checked;
           renderBatchImportList();
@@ -2012,6 +2150,7 @@
         }
         const next = vault.data;
 
+        if(galleryPref){await saveGallery(chosen,next);return;}
         let lastPref = state.selectedPref;
         chosen.forEach((it, i) => {
           const pref = it.pref || '場所不明';

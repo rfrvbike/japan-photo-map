@@ -1,4 +1,4 @@
-// JPM4a
+// JPM5a
 // Pure-JS EXIF (Date + GPS) parser & offline Japan 47-prefecture polygon resolver
 (function (root) {
   'use strict';
@@ -22,11 +22,12 @@
     return num / den;
   }
 
-  function readGpsTriple(view, offset, littleEndian) {
+  function readGpsTriple(view, offset, littleEndian, strict) {
     const d = readRational(view, offset, littleEndian);
     const m = readRational(view, offset + 8, littleEndian);
     const s = readRational(view, offset + 16, littleEndian);
     if ([d, m, s].some((v) => !Number.isFinite(v))) return NaN;
+    if(strict && (m>=60 || s>=60))return NaN;
     return d + m / 60 + s / 3600;
   }
 
@@ -40,7 +41,7 @@
     };
   }
 
-  function parseTiff(view, tiffStart) {
+  function parseTiff(view, tiffStart, originalOnly) {
     if (tiffStart + 8 > view.byteLength) return {};
     const endianMark = view.getUint16(tiffStart, false);
     const littleEndian = endianMark === 0x4949;
@@ -78,14 +79,14 @@
         exifIfdOffset = tiffStart + view.getUint32(valueField, littleEndian);
       } else if (tag === 0x8825) {
         gpsIfdOffset = tiffStart + view.getUint32(valueField, littleEndian);
-      } else if (tag === 0x0132 && type === 2 && !dateRaw) {
+      } else if (!originalOnly && tag === 0x0132 && type === 2 && !dateRaw) {
         dateRaw = readAscii(view, getValueOffset(type, numValues, valueField), numValues);
       }
     });
 
     if (exifIfdOffset) {
       walkIfd(exifIfdOffset, (tag, type, numValues, valueField) => {
-        if ((tag === 0x9003 || tag === 0x9004) && type === 2) {
+        if ((tag === 0x9003 || (!originalOnly && tag === 0x9004)) && type === 2) {
           const val = readAscii(view, getValueOffset(type, numValues, valueField), numValues);
           if (val && (tag === 0x9003 || !dateRaw)) dateRaw = val;
         }
@@ -94,27 +95,35 @@
 
     let lat = NaN;
     let lon = NaN;
-    let latRef = 'N';
-    let lonRef = 'E';
+    let latRef = originalOnly?'':'N';
+    let lonRef = originalOnly?'':'E';
 
     if (gpsIfdOffset) {
       walkIfd(gpsIfdOffset, (tag, type, numValues, valueField) => {
         if (tag === 0x0001 && type === 2) {
-          latRef = readAscii(view, getValueOffset(type, numValues, valueField), numValues) || 'N';
+          latRef = readAscii(view, getValueOffset(type, numValues, valueField), numValues) || (originalOnly?'':'N');
         } else if (tag === 0x0002 && type === 5 && numValues >= 3) {
-          lat = readGpsTriple(view, getValueOffset(type, numValues, valueField), littleEndian);
+          lat = readGpsTriple(view, getValueOffset(type, numValues, valueField), littleEndian,originalOnly);
         } else if (tag === 0x0003 && type === 2) {
-          lonRef = readAscii(view, getValueOffset(type, numValues, valueField), numValues) || 'E';
+          lonRef = readAscii(view, getValueOffset(type, numValues, valueField), numValues) || (originalOnly?'':'E');
         } else if (tag === 0x0004 && type === 5 && numValues >= 3) {
-          lon = readGpsTriple(view, getValueOffset(type, numValues, valueField), littleEndian);
+          lon = readGpsTriple(view, getValueOffset(type, numValues, valueField), littleEndian,originalOnly);
         }
       });
     }
 
+    if(originalOnly && (!/^[NS]$/i.test(latRef) || !/^[WE]$/i.test(lonRef) ||
+        !Number.isFinite(lat) || !Number.isFinite(lon) || lat>90 || lon>180))lat=lon=NaN;
     if (Number.isFinite(lat) && latRef.toUpperCase() === 'S') lat = -Math.abs(lat);
     if (Number.isFinite(lon) && lonRef.toUpperCase() === 'W') lon = -Math.abs(lon);
 
     const parsedDate = parseExifDate(dateRaw);
+    if (originalOnly && (!/^\d{4}:\d\d:\d\d \d\d:\d\d(:\d\d)?$/.test(dateRaw) ||
+      !/^([01]\d|2[0-3]):[0-5]\d$/.test(parsedDate.timeStr) ||
+      !Number.isFinite(Date.parse(parsedDate.date)) ||
+      new Date(parsedDate.date).toISOString().slice(0,10)!==parsedDate.date)) {
+      parsedDate.date=parsedDate.timeStr='';
+    }
     return {
       date: parsedDate.date,
       timeStr: parsedDate.timeStr,
@@ -123,7 +132,7 @@
     };
   }
 
-  function extractExifFromArrayBuffer(buffer) {
+  function extractExifFromArrayBuffer(buffer, originalOnly=false) {
     try {
       const view = new DataView(buffer);
       if (view.byteLength < 12) return { date: '', timeStr: '', lat: null, lon: null };
@@ -140,7 +149,7 @@
           if (marker === 0xe1 && offset + 10 <= view.byteLength) {
             const header = readAscii(view, offset + 4, 6);
             if (header === 'Exif') {
-              return parseTiff(view, offset + 10);
+              return parseTiff(view, offset + 10, originalOnly);
             }
           }
           offset += 2 + segLen;
@@ -205,7 +214,7 @@
     return best;
   }
 
-  function findPrefectureFromCoords(lat, lon, geoJson) {
+  function findPrefectureFromCoords(lat, lon, geoJson, strict=false) {
     if (!Number.isFinite(lat) || !Number.isFinite(lon) || !geoJson || !Array.isArray(geoJson.features)) {
       return '場所不明';
     }
@@ -218,6 +227,7 @@
         return f.properties && f.properties.nam_ja ? f.properties.nam_ja : '場所不明';
       }
     }
+    if(strict)return '場所不明';
     // Coastal/bridge fallback: within ~0.18 degrees (~18km) of simplified polygon boundary
     let bestPref = '場所不明';
     let bestDistSq = 0.18 * 0.18;
