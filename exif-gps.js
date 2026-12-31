@@ -1,3 +1,4 @@
+// JPM3a
 // Pure-JS EXIF (Date + GPS) parser & offline Japan 47-prefecture polygon resolver
 (function (root) {
   'use strict';
@@ -230,28 +231,9 @@
     return bestPref;
   }
 
-  async function reverseGeocodeJapan(lat, lon) {
-    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return { city: '', spot: '' };
-    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = ctrl ? setTimeout(() => ctrl.abort(), 3500) : null;
-    try {
-      const url = `https://mreversegeocoder.gsi.go.jp/reverse-geocoder/LonLatToAddress?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`;
-      const res = await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
-      if (!res.ok) return { city: '', spot: '' };
-      const data = await res.json();
-      const lv01 = data && data.results && data.results.lv01Nm ? String(data.results.lv01Nm).trim() : '';
-      return { city: lv01 && lv01 !== '−' ? lv01 : '', spot: '' };
-    } catch (e) {
-      return { city: '', spot: '' };
-    } finally {
-      if (timer) clearTimeout(timer);
-    }
-  }
-
   const api = {
     extractExifFromArrayBuffer,
-    findPrefectureFromCoords,
-    reverseGeocodeJapan
+    findPrefectureFromCoords
   };
 
   if (typeof module !== 'undefined' && module.exports) {
@@ -260,3 +242,4 @@
     root.PhotoExifGeo = api;
   }
 })(typeof window !== 'undefined' ? window : globalThis);
+
