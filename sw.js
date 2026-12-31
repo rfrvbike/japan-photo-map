@@ -1,9 +1,9 @@
 'use strict';
-importScripts('./inbox.js?v=JPM3a');
-const BUILD = 'JPM3a';
+importScripts('./inbox.js?v=JPM4a');
+const BUILD = 'JPM4a';
 const SHELL = 'japan-photo-map-shell-' + BUILD;
 const here = path => new URL(path, self.location.href).href;
-const scripts = ['exif-gps.js', 'vault.js', 'inbox.js', 'app.js'].map(s => './' + s + '?v=' + BUILD);
+const scripts = ['exif-gps.js', 'vault.js', 'inbox.js', 'device.js', 'app.js'].map(s => './' + s + '?v=' + BUILD);
 const local = ['./index.html', './manifest.json', './japan-geo.js', ...scripts,
   './data.enc.json', './icons/icon-192.png', './icons/icon-512.png'];
 const vendors = [

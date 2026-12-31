@@ -79,7 +79,7 @@
   #toast {z-index:110}
   </style>
 </head>
-<body data-version="JPM3a" class="locked min-h-screen flex flex-col bg-slate-50 text-slate-900">
+<body data-version="JPM4a" class="locked min-h-screen flex flex-col bg-slate-50 text-slate-900">
   <!-- Compact Single-Row Sticky Top Navigation -->
   <header class="bg-white/95 backdrop-blur-sm border-b border-slate-200 sticky top-0 z-30">
     <div class="max-w-7xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2 sm:gap-4">
@@ -150,6 +150,7 @@
             <button type="button" id="btn-history" class="w-full px-3.5 py-2 text-left hover:bg-slate-50">変更前の履歴に戻す</button>
             <button type="button" id="btn-inbox" class="w-full px-3.5 py-2 text-left hover:bg-slate-50">未登録の共有を確認</button>
             <input id="import-file-input"  type="file" accept="application/json,.json" class="hidden" />
+            <button hidden type="button" id="device-forget" class="w-full px-3.5 py-2 text-left hover:bg-slate-50">端末認証の設定を解除</button>
             <button id="btn-lock-app" type="button" class="w-full px-3.5 py-2 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2 font-medium">
               <i data-lucide="lock" class="w-3.5 h-3.5 text-slate-500"></i>
               画面をロックする
@@ -527,10 +528,11 @@
       <div class="text-center space-y-2">
         <img src="./icons/icon-192.png" alt="日本写真マップ" class="w-16 h-16 rounded-2xl mx-auto shadow-md" />
         <h1 class="text-lg font-bold text-slate-900">日本写真マップ</h1>
-        <p class="text-xs text-slate-500">プライベートデータ保護のため暗号化されています。<br/>合言葉を入力してロックを解除してください。</p>
+        <p class="text-xs text-slate-500">プライベートデータ保護のため暗号化されています。<br/>合言葉または設定済みの端末認証で開けます。</p>
       </div>
 
       <form id="unlock-form" class="space-y-3.5">
+        <button hidden id="device-unlock" type="button" class="w-full py-3 rounded-xl bg-teal-700 text-white text-sm font-bold">指紋などの端末認証で開く</button>
         <div>
           <label for="unlock-pass" class="block text-xs font-semibold text-slate-700 mb-1">合言葉（パスフレーズ）</label>
           <div class="relative">
@@ -541,11 +543,16 @@
           </div>
         </div>
 
-        <p class="text-xs text-slate-600">合言葉は保存しません。忘れると復元できません。旧版からの移行時は、先に他のタブを閉じてください。</p>
-        <p class="text-xs text-slate-500">共有した写真の一時ファイルは登録まで端末に平文で残ります。旧版の共有分は保全のため登録後も残ります。GPS判定は端末内で行います。<br>保護版 JPM3a ・ <span id="data-status">初期ファイル読込中</span>
+        <label hidden id="device-option" class="flex gap-2 items-start rounded-xl bg-teal-50 p-3 text-sm font-medium text-teal-900">
+          <input type="checkbox" id="device-opt" autocomplete="off" class="mt-1" />
+          <span>次回から指紋などで開く<span class="block text-xs mt-1 font-normal">このブラウザに合言葉を暗号化して保存します。端末のPINなどでも開ける場合があります。</span></span>
+        </label>
+        <p id="device-note" class="text-xs text-slate-600" aria-live="polite">端末認証の対応状況を確認中です。</p>
+        <p class="text-xs text-slate-600">合言葉は復旧に必要です。必ず別に保管してください。旧版からの移行時は先に他のタブを閉じてください。</p>
+        <p class="text-xs text-slate-500">共有した写真の一時ファイルは登録まで端末に平文で残ります。旧版の共有分は保全のため登録後も残ります。GPS判定は端末内で行います。<br>保護版 JPM4a ・ <span id="data-status">初期ファイル読込中</span>
           <br><span id="worker-version" aria-live="polite">共有機能は未確認です</span></p>
 
-        <p id="unlock-error" class="hidden text-xs font-medium text-rose-600 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2"></p>
+        <p role="alert" id="unlock-error" class="hidden text-xs font-medium text-rose-600 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2"></p>
 
         <button id="unlock-submit" disabled type="submit" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold shadow-sm transition flex items-center justify-center gap-2">
           <i data-lucide="unlock" class="w-4 h-4"></i>
@@ -555,11 +562,19 @@
     </div>
   </div>
 
+  <dialog id="device-dialog" aria-labelledby="device-title" style="margin:auto;width:min(92vw,24rem);border-radius:1.25rem;padding:1.4rem;line-height:1.65">
+    <h2 id="device-title" class="text-lg font-bold">端末認証を設定</h2>
+    <p class="text-sm my-3">この端末を解除できる人は写真を開ける場合があります。本人専用の端末で設定してください。合言葉はこのブラウザに暗号化して保存します。</p>
+    <p class="text-xs text-slate-600 mb-4">パスキーは同期される場合があります。登録と確認で認証を2回求められます。中断や非対応でもパスキーが端末側に残る場合があります。</p>
+    <button id="device-start" type="button" class="w-full py-3 rounded-xl bg-teal-700 text-white text-sm font-bold">パスキーを登録する</button>
+    <button id="device-skip" type="button" class="w-full py-2 mt-2 text-sm">設定せずに開く</button>
+  </dialog>
   <script src="./japan-geo.js"></script>
-  <script src="./exif-gps.js?v=JPM3a"></script>
-  <script src="./vault.js?v=JPM3a"></script>
-  <script src="./inbox.js?v=JPM3a"></script>
-  <script src="./app.js?v=JPM3a"></script>
+  <script src="./exif-gps.js?v=JPM4a"></script>
+  <script src="./vault.js?v=JPM4a"></script>
+  <script src="./inbox.js?v=JPM4a"></script>
+  <script src="./device.js?v=JPM4a"></script>
+  <script src="./app.js?v=JPM4a"></script>
 </body>
 </html>
 

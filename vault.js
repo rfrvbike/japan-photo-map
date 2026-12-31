@@ -1,4 +1,4 @@
-// JPM3a
+// JPM4a
 (() => {
   'use strict';
   const fields = ['japan_photo_box_v5','japan_photo_box_albums_v1','japan_photo_map_pass_v1'];
@@ -108,10 +108,10 @@
     return {seal,unseal};
   }
 
-  function database() {
+  function database(existingOnly=false) {
     return new Promise((resolve,reject)=>{
       const req=indexedDB.open('jpm-photo-vault',1);
-      req.onupgradeneeded=()=>req.result.createObjectStore('vault');
+      req.onupgradeneeded=()=>existingOnly ? req.transaction.abort() : req.result.createObjectStore('vault');
       req.onerror=req.onblocked=()=>reject(new Notice(storageError));
       req.onsuccess=()=>{
         const db=req.result;
@@ -153,7 +153,7 @@
       const d=document.createElement('dialog');
       d.style.cssText='width:min(92vw,28rem);max-height:90dvh;overflow:auto;padding:1.2rem;border-radius:1rem;margin:auto;line-height:1.6';
       d.innerHTML=`<h2><b>旧記録を暗号化して移行</b></h2>
-        <p>合言葉は保存しません。忘れると復元できません。合言葉を別に安全に控えてください。</p>
+        <p>端末認証を別途設定しない限り、合言葉を保存しません。忘れると復元できません。合言葉を別に安全に控えてください。</p>
         <p>① 他のタブと旧アプリを閉じ、下の控えを保存します。</p>
         <a style="color:#174baf;text-decoration:underline" download="写真マップ_移行控え.json">暗号化した控えをダウンロード</a>
         <p>② 保存したファイルを選び、元の写真・アルバムと照合します。</p>
@@ -205,7 +205,7 @@
       if(old[0]===null && old[1]===null) {
         // A password-only upgrade still requires a successful manual unlock.
         if (old[2]!==null) {
-          check(window.confirm('合言葉は今後保存しません。忘れると復元できません。合言葉を安全に控え、他の画面をすべて閉じ、端末に残る旧合言葉の削除に同意しますか？'),
+          check(window.confirm('端末認証を別途設定しない限り、合言葉を保存しません。忘れると復元できません。合言葉を安全に控え、他の画面をすべて閉じ、端末に残る旧合言葉の削除に同意しますか？'),
              '移行を中止しました。旧合言葉は削除していません。');
         }
         head={token,rev:1,step:old[2]===null?'ready':'password',hadPassword:old[2]!==null};
@@ -325,19 +325,31 @@
     return head;
   }
 
-  async function open(pass,initialPhotos,allPrefs) {
+  async function open(pass,initialPhotos,allPrefs,device=null) {
     check(text(pass) && pass.length>0);
     const secret=await crypto.subtle.importKey('raw',enc.encode(pass),'PBKDF2',false,['deriveKey']);
-    const c=codec(secret), prefs=new Set(allPrefs), db=await database();
-    const init=()=>prepare(db,c,prefs,initialPhotos,pass);
-    let head=globalThis.navigator?.locks
-      ? await navigator.locks.request('jpm-vault-upgrade',init) : await init();
-    pass=null;
+    const c=codec(secret), prefs=new Set(allPrefs), db=await database(device!==null);
+    let head, data;
+    async function init(){
+      if(device!==null){
+        head=await get(db,'head');
+        check(head?.step==='ready' && text(device.token) && device.token.length>0 &&
+          head.token===device.token && device.current(),moved);
+        absent();
+      } else head=await prepare(db,c,prefs,initialPhotos,pass);
+      data=await read(head.rev);
+      if(device!==null){ absent(); check(device.current(),moved); }
+    }
+    try {
+      if(globalThis.navigator?.locks)await navigator.locks.request('jpm-vault-upgrade',init);
+      else { check(device===null); await init(); }
+    } catch(e){db.close();throw e;}
+    finally {pass=null;device=null;}
     async function read(rev) {
       check(Number.isSafeInteger(rev) && rev>=1 && rev<=head.rev);
       return validate(await c.unseal(await get(db,rev),'revision:'+rev),prefs);
     }
-    let data=await read(head.rev);
+
     const imported=new WeakMap();
     function allowRestore(v){
       const original=historicalLinks(v);
@@ -376,6 +388,7 @@
     return Object.freeze({
       get data(){return structuredClone(data);},
       get rev(){return head.rev;},
+      get token(){return head.token;},
       commit:guarded(commit),parse:guarded(parse),
       exportFile:guarded(async()=>JSON.stringify(await c.seal('backup',data))),
       history:guarded(async()=>Array.from({length:head.rev-1},(_,i)=>head.rev-i-1)),

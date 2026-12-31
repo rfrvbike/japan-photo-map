@@ -1,4 +1,4 @@
-// JPM3a
+// JPM4a
 (function () {
   const byId = id => document.getElementById(id);
   let deferredInstallPrompt = null;
@@ -21,9 +21,9 @@
       clearTimeout(timeout);
       ch.port1.close();
       if (sw.controller !== target) return;
-      if (e.data === 'JPM3a') {
+      if (e.data === 'JPM4a') {
         verified = target;
-        swStatus.textContent = '共有機能 JPM3a 確認済み';
+        swStatus.textContent = '共有機能 JPM4a 確認済み';
       } else swStatus.textContent = '版が異なります。再読み込みしてください。';
     };
     target.postMessage({type:'JPM_VERSION'}, [ch.port2]);
@@ -87,7 +87,7 @@
   }
 
   let appBooted = false;
-  async function bootApp(PAYLOAD, pass) {
+  async function bootApp(PAYLOAD, pass, device, register, sameVersion) {
     if (appBooted) throw Error('再読み込みしてください。');
     const lockScreen = byId('lock-screen');
 
@@ -140,8 +140,34 @@
       const UNKNOWN_AND_OVERSEAS_ALBUMS = PAYLOAD.unknownAndOverseasAlbums || [];
 
       const BASE_PREF_ALBUMS = PAYLOAD.prefAlbums || {};
-      const vault = await PhotoVault.open(pass, buildInitialPhotos(), ALL_PREFECTURES);
-      pass = '';
+      const manual = device === null;
+      const vault = await PhotoVault.open(pass, buildInitialPhotos(), ALL_PREFECTURES,device);
+      if (!sameVersion() || (!manual && !device.current())) {
+        vault.close();
+        throw Error('版または設定が変わりました。再読み込みしてください。');
+      }
+      device = null;
+      const setup=register && manual ? offerDevice(pass,vault.token,sameVersion) : null;
+      pass='';
+      if(setup)await setup;
+      if (!sameVersion()) {
+        vault.close();
+        throw Error('版が変わりました。再読み込みしてください。');
+      }
+      const forget = byId('device-forget');
+      if (manual && window.DeviceUnlock) {
+        const sync=()=>{forget.hidden=!DeviceUnlock.active();};
+        sync();
+        window.addEventListener('storage',sync);
+        forget.onclick=async()=>{
+          try {
+            if(await DeviceUnlock.forget()){
+              forget.hidden=true;
+              alert('端末認証の設定を解除しました。次回は合言葉で開いてください。');
+            }
+          } catch {alert('設定を確認できません。再読み込みしてください。');}
+        };
+      }
       appBooted = true;
       let customPrefAlbums = vault.data.customAlbums;
       let busy = false;
@@ -2019,7 +2045,7 @@
         const ids = await Inbox.list();
         const pending = [];
         for (const id of ids) {
-          if (received.has(id)) await Inbox.done(id);
+          if (received.has(id)) { if (manual || !auto) await Inbox.done(id); }
           else pending.push(id);
         }
         if (!pending.length) {
@@ -2170,6 +2196,57 @@
     
   }
 
+  const workerReady=()=>!sw?.controller || sw.controller===verified;
+  async function offerDevice(pass,token,sameVersion){
+    const dialog=byId('device-dialog'),start=byId('device-start'),skip=byId('device-skip');
+    try {
+      await new Promise(resolve=>{
+        let running=false,id=null,finished=false;
+        const abort=new AbortController();
+        const current=()=>!finished && dialog.open && sameVersion();
+        start.disabled=skip.disabled=false;
+        start.textContent='パスキーを登録する';
+        function finish(message){
+          if(finished)return;
+          finished=true;
+          pass='';
+          id=null;
+          start.onclick=skip.onclick=dialog.oncancel=dialog.onclose=null;
+          abort.abort();
+          if(dialog.open)dialog.close();
+          resolve();
+          if(message)alert(message);
+        }
+        skip.onclick=()=>finish();
+        dialog.oncancel=e=>{e.preventDefault();finish();};
+        dialog.onclose=()=>finish();
+        start.onclick=async()=>{
+          if(running || finished)return;
+          running=start.disabled=true;
+          start.textContent=id?'確認中…':'登録中…';
+          try {
+            if(!id){
+              const created=await DeviceUnlock.create(pass,current,abort.signal);
+              if(!current()){finish();return;}
+              id=created;
+              running=start.disabled=false;
+              start.textContent='端末認証で確認する';
+              start.focus();
+              return;
+            }
+            const saving=DeviceUnlock.enroll(id,pass,token,current,abort.signal);
+            pass='';
+            await saving;
+            finish('設定しました。次回から「指紋などの端末認証で開く」を押してください。');
+          } catch {
+            finish('端末認証を設定できませんでした。合言葉で引き続き使えます。端末側にパスキーだけ残ることがあります。');
+          }
+        };
+        dialog.showModal();
+      });
+    } catch {pass='';alert('端末認証の設定を省略します。合言葉で開けます。');}
+    finally {pass='';}
+  }
   // Unlock only on explicit entry.
   async function initUnlockFlow() {
     if (window.lucide) lucide.createIcons();
@@ -2204,37 +2281,66 @@
       return;
     }
 
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
+    const opt=byId('device-opt'),quick=byId('device-unlock'),note=byId('device-note');
+    opt.checked=false;
+    async function refresh(){
+      const ok=await window.DeviceUnlock?.available();
+      const bound=window.DeviceUnlock?.active();
+      quick.hidden=!(ok && bound);
+      byId('device-option').hidden=!ok || bound;
+      if (!ok || bound) opt.checked=false;
+      note.textContent=!ok ? 'この環境では端末認証を利用できません。合言葉で開いてください。' :
+        bound ? '設定済みです。解除するには合言葉で開き、データ管理メニューを使います。' :
+        '端末認証は任意です。初回は合言葉で開いてください。';
+    }
+    void refresh();
+    window.addEventListener('storage',()=>{if(!appBooted)void refresh();});
+    form.addEventListener('submit',e=>{e.preventDefault();void enter(false);});
+    quick.onclick=()=>enter(true);
+    async function enter(useDevice) {
+      if (submitBtn.disabled || appBooted) return;
       errEl.classList.add('hidden');
-      if (submitBtn.disabled) return;
-      if (sw?.controller && sw.controller !== verified) {
+      if (!workerReady()) {
         errEl.textContent = '共有機能の版を確認中です。更新後にもう一度お試しください。';
         errEl.classList.remove('hidden');
         return;
       }
-      const pass = passInput.value;
-      if (!pass) return;
-      submitBtn.disabled = true;
-      submitBtn.innerHTML = '<span>解除中...</span>';
-      let opened = false;
+      const controller=sw?.controller;
+      const sameVersion=()=>workerReady() && sw?.controller===controller;
+      const register=!useDevice && opt.checked && !byId('device-option').hidden;
+      let pass=useDevice?'':passInput.value;
+      if (!useDevice && !pass) return;
+      passInput.value='';
+      passInput.type='password';
+      submitBtn.disabled=quick.disabled=opt.disabled=passInput.disabled=toggleBtn.disabled=true;
+      submitBtn.textContent=useDevice?'端末認証中…':'解除中…';
+      let opened=false;
       try {
-        const payload = await decryptPayload(encObj, pass);
-        opened = true;
-        passInput.value = '';
-        await bootApp(payload, pass);
-      } catch (err) {
-        errEl.textContent = !opened ? '合言葉または初期データを確認してください。' :
-          (appBooted ? '表示に失敗しました。再読み込みしてください。' :
-          '記録を開けませんでした。 ' + (err.message || '端末の保存設定を確認してください。'));
-
+        let device=null;
+        if(useDevice){
+          const auth=await DeviceUnlock.unlock();
+          pass=auth.pass;auth.pass='';
+          device={token:auth.token,current:()=>sameVersion() && auth.current()};
+        }
+        const payload=await decryptPayload(encObj,pass);
+        opened=true;
+        if(!sameVersion())throw Error('共有機能の版が変わりました。再読み込みしてください。');
+        const opening=bootApp(payload,pass,device,register,sameVersion);
+        pass='';
+        await opening;
+      } catch(err) {
+        errEl.textContent=appBooted?'表示に失敗しました。再読み込みしてください。':
+          useDevice?'端末認証で開けませんでした。再試行するか合言葉で開いてください。':
+          !opened?'合言葉または初期データを確認してください。':
+          '記録を開けませんでした。 '+(err.message||'端末の保存設定を確認してください。');
         errEl.classList.remove('hidden');
-        submitBtn.disabled = false;
-        submitBtn.innerHTML = '<i data-lucide="unlock" class="w-4 h-4"></i><span>ロックを解除して開く</span>';
-        if (window.lucide) lucide.createIcons({ nodes: [submitBtn] });
-        passInput.select();
-      }
-    });
+        if(!appBooted) {
+          submitBtn.disabled=quick.disabled=opt.disabled=passInput.disabled=toggleBtn.disabled=false;
+          submitBtn.textContent='ロックを解除して開く';
+          void refresh();
+        }
+      } finally {pass='';}
+    }
   }
 
   window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
