@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="写真マップ" />
+  <meta name="theme-color" content="#4f46e5" />
+  <title>日本写真マップ</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      font-family: 'Inter', 'Noto Sans JP', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    html {
+      scroll-behavior: smooth;
+    }
+    body {
+      background-color: #f8fafc;
+      color: #0f172a;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .pref-path {
+      transition: fill 0.16s ease, stroke 0.16s ease, opacity 0.16s ease;
+      cursor: pointer;
+    }
+    @media (hover: hover) {
+      .pref-path:hover {
+        filter: brightness(0.91);
+      }
+    }
+    .pref-selected {
+      stroke: #ea580c !important;
+      stroke-width: 2.2px !important;
+      filter: drop-shadow(0 2px 5px rgba(234, 88, 12, 0.35));
+    }
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    @media (hover: none) {
+      #map-tooltip {
+        display: none !important;
+      }
+    }
+  </style>
+<style>
+  .hidden, [hidden], body.locked > :not(#lock-screen):not(dialog):not(script) {display:none!important}
+  #lock-screen {overflow:auto; background:#0f172a; z-index:100; position:fixed; inset:0}
+  #lock-screen > div {margin:auto; max-height:100%; overflow-y:auto}
+  #toast {z-index:110}
+  html:has(#preview-modal[open]) {overflow:hidden;overscroll-behavior:none}
+  #preview-modal {position:fixed;inset:0;width:100%;max-width:none;height:100vh;height:100dvh;max-height:none;margin:0;padding:0;border:0;background:#070b13;color:white;overflow:hidden;box-sizing:border-box;color-scheme:dark}
+  #preview-modal[open] {display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}
+  #preview-modal::backdrop {background:#070b13}
+  #preview-modal button,#preview-modal a {display:inline-flex;align-items:center;justify-content:center;cursor:pointer;border:0;min-height:42px;color:inherit;text-decoration:none;font-family:inherit;touch-action:manipulation}
+  #preview-modal button:focus-visible,#preview-modal a:focus-visible{outline:2px solid #b9bbff;outline-offset:-2px}
+  .pv-head,.pv-foot {background:#101621}
+  .pv-head {display:flex;align-items:center;gap:10px;padding:calc(10px + env(safe-area-inset-top)) 14px 12px;border-bottom:1px solid #ffffff16}
+  .pv-info {flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.4;overflow:hidden}
+  #preview-title {font-size:17px;font-weight:700;margin:0;overflow-x:auto;white-space:nowrap;scrollbar-width:none}
+  #preview-meta {font-size:12px;color:#c6cfdf;margin:3px 0 0;white-space:normal}
+  .pv-detail{display:block;max-height:8dvh;overflow:auto}
+  #preview-counter {font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums;color:#d5dafa}
+  #preview-close {font-size:28px;font-weight:300;background:#202838;width:42px;border-radius:50%;flex:none}
+  #preview-stage {position:relative;touch-action:pan-y pinch-zoom;overflow:hidden;user-select:none;-webkit-user-select:none}
+  #preview-body {position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+  #preview-body>img {width:100%;height:100%;object-fit:contain;pointer-events:none}
+  #preview-prev,#preview-next {position:absolute;top:50%;transform:translateY(-50%);background:#0a101da8;width:42px;border-radius:50%;font-size:36px;line-height:1;padding:0 0 5px}
+  #preview-prev {left:8px} #preview-next {right:8px}
+  #preview-modal button:disabled {visibility:hidden;pointer-events:none}
+  .pv-foot {padding:10px 12px calc(6px + env(safe-area-inset-bottom));border-top:1px solid #ffffff16}
+  #preview-filmstrip {display:flex;gap:6px;align-items:center;justify-content:center;max-width:100%;margin:auto}
+  #preview-filmstrip button {background:#1e293b;border-radius:8px;overflow:hidden;width:min(12vw,58px);padding:0;aspect-ratio:1;min-height:0;opacity:.62}
+  #preview-filmstrip img {width:100%;height:100%;object-fit:cover}
+  #preview-filmstrip [aria-current=true] {outline:2px solid #a5b4fc;outline-offset:1px;opacity:1}
+  #preview-footer-actions {display:flex;justify-content:space-evenly;align-items:center;gap:5px;margin-top:6px;font-size:12px;font-weight:600}
+  #preview-footer-actions button,#preview-external {background:transparent;color:#dae2f1;padding:0 4px}
+  #preview-body .pv-empty {text-align:center;max-width:350px;max-height:100%;overflow:auto;padding:12px 24px;font-size:13px;line-height:1.7;color:#c1cbe0}
+  .pv-empty strong {display:block;font-size:18px;color:white;margin-bottom:6px}
+  #preview-body .pv-empty button {background:#5552d9;border-radius:12px;margin-top:14px;padding:0 18px;color:white;font-weight:600}
+  #preview-body .pv-empty a {display:flex;color:#cccfff}
+  .pv-tools {display:flex;align-items:center;gap:8px;margin:10px 0 0}
+  .pv-tools button {min-height:42px;flex:1;font-size:13px;font-weight:700;color:#4238b5;background:#efefff;border-radius:12px;padding:6px}
+  .pv-tools button:first-child {background:#443acc;color:white}
+  #preview-caption {font-size:12px;color:#d2dae8;text-align:center;max-height:48px;overflow:auto;margin-bottom:8px;overflow-wrap:anywhere}
+  @media(max-height:510px) {
+    #preview-filmstrip button{width:min(10vw,34px);height:32px;min-height:0}
+    #preview-caption{max-height:18px;margin:0}
+    #preview-footer-actions button,#preview-external {min-height:32px}
+    .pv-detail{max-height:16px}
+    .pv-head {padding:3px 12px}.pv-foot {padding:0 8px}#preview-footer-actions{margin-top:0}
+    #preview-title{font-size:14px}#preview-meta{font-size:11px}
+  }
+  </style>
+</head>
+<body data-version="JPM7a" class="locked min-h-screen flex flex-col bg-slate-50 text-slate-900">
+  <!-- Compact Single-Row Sticky Top Navigation -->
+  <header class="bg-white/95 backdrop-blur-sm border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2 sm:gap-4">
+      <!-- Brand + Progress Pill -->
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+          <i data-lucide="map-pinned" class="w-4 h-4"></i>
+        </div>
+        <div class="min-w-0 flex items-center gap-2.5">
+          <h1 class="text-sm sm:text-base font-bold text-slate-900 truncate">日本写真マップ</h1>
+          <div class="hidden md:inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-slate-100 text-xs text-slate-600" title="訪問済み都道府県の制覇率">
+            <span class="font-bold text-indigo-700"><span id="header-pref-count">0</span><span class="font-normal text-slate-400">/47</span></span>
+            <span class="w-12 h-1.5 rounded-full bg-slate-200 overflow-hidden">
+              <span id="header-pref-bar" class="block h-full bg-indigo-600 rounded-full transition-all duration-300" style="width: 0%"></span>
+            </span>
+            <span class="text-slate-400">|</span>
+            <span>全<span id="header-album-total" class="font-semibold text-slate-700 mx-0.5">0</span>枚</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Desktop Segmented Tabs -->
+      <nav class="hidden sm:inline-flex bg-slate-100 p-1 rounded-xl shrink-0" aria-label="表示切替">
+        <button type="button" data-tab="map" class="tab-btn px-3 py-1 rounded-lg text-xs font-semibold transition flex items-center gap-1.5">
+          <i data-lucide="map" class="w-3.5 h-3.5"></i>
+          地図
+        </button>
+        <button type="button" data-tab="boxes" class="tab-btn px-3 py-1 rounded-lg text-xs font-medium transition flex items-center gap-1.5">
+          <i data-lucide="layout-grid" class="w-3.5 h-3.5"></i>
+          県ボックス
+        </button>
+        <button type="button" data-tab="unknown" class="tab-btn px-3 py-1 rounded-lg text-xs font-medium transition flex items-center gap-1.5">
+          <i data-lucide="inbox" class="w-3.5 h-3.5"></i>
+          場所不明・海外
+          <span id="unknown-badge-desktop" class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">0</span>
+        </button>
+      </nav>
+
+      <!-- Actions -->
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button id="btn-pwa-install" type="button" class="hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition">
+          <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>
+          <span class="hidden xs:inline">ホームに追加</span>
+        </button>
+        <button id="btn-open-batch-import" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold shadow-sm transition" title="写真からGPS・撮影日を自動読み取り">
+          <i data-lucide="camera" class="w-3.5 h-3.5"></i>
+          <span>写真取込</span>
+        </button>
+        <button id="btn-open-add" type="button" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm transition">
+          <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+          <span>追加</span>
+        </button>
+
+        <!-- More Menu (Export / Import / Reset — works on Mobile & Desktop) -->
+        <div class="relative">
+          <button id="btn-more-menu" type="button" class="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 transition" title="データ管理メニュー" aria-label="データ管理メニュー" aria-expanded="false">
+            <i data-lucide="more-horizontal" class="w-4 h-4"></i>
+          </button>
+          <div id="more-menu-dropdown" class="hidden absolute right-0 mt-1.5 w-48 bg-white rounded-xl border border-slate-200 shadow-lg py-1.5 z-40 text-xs">
+            <button id="btn-export" type="button" class="w-full px-3.5 py-2 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2 font-medium">
+              <i data-lucide="download" class="w-3.5 h-3.5 text-slate-500"></i>
+              暗号化バックアップを保存
+            </button>
+            <button id="btn-import" type="button" class="w-full px-3.5 py-2 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2 font-medium">
+              <i data-lucide="upload" class="w-3.5 h-3.5 text-slate-500"></i>
+              バックアップを復元
+            </button>
+            <button type="button" id="btn-history" class="w-full px-3.5 py-2 text-left hover:bg-slate-50">変更前の履歴に戻す</button>
+            <button type="button" id="btn-inbox" class="w-full px-3.5 py-2 text-left hover:bg-slate-50">未登録の共有を確認</button>
+            <input id="import-file-input"  type="file" accept="application/json,.json" class="hidden" />
+            <button hidden type="button" id="device-forget" class="w-full px-3.5 py-2 text-left hover:bg-slate-50">端末認証の設定を解除</button>
+            <button id="btn-lock-app" type="button" class="w-full px-3.5 py-2 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2 font-medium">
+              <i data-lucide="lock" class="w-3.5 h-3.5 text-slate-500"></i>
+              画面をロックする
+            </button>
+            <div class="my-1 border-t border-slate-100"></div>
+            <button id="btn-reset" type="button" class="w-full px-3.5 py-2 text-left text-rose-600 hover:bg-rose-50 flex items-center gap-2 font-medium">
+              <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+              初期データに戻す
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="max-w-7xl w-full mx-auto px-3 sm:px-6 pt-3 sm:pt-4 pb-24 sm:pb-8 flex-1 flex flex-col gap-3.5">
+    <!-- Lightweight Non-Sticky Toolbar (Search & Filters) -->
+    <section class="flex flex-wrap items-center gap-2" aria-label="検索・絞り込み">
+      <div class="relative flex-1 min-w-[180px] sm:max-w-xs">
+        <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+        <input id="search-input" type="text" placeholder="県名・スポット・メモを検索..." class="w-full pl-9 pr-8 py-1.5 text-xs sm:text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500 shadow-sm" />
+        <button id="search-clear" type="button" class="hidden absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-slate-400 hover:text-slate-600" aria-label="検索をクリア">
+          <i data-lucide="x" class="w-3.5 h-3.5"></i>
+        </button>
+      </div>
+
+      <select id="year-filter" aria-label="年別フィルタ" class="px-2.5 py-1.5 text-xs sm:text-sm bg-white border border-slate-200 rounded-xl text-slate-700 shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/25">
+        <option value="all">すべての年</option>
+      </select>
+
+      <button id="repeat-toggle" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-medium text-slate-700 hover:bg-slate-50 shadow-sm transition">
+        <i data-lucide="repeat" class="w-3.5 h-3.5 text-orange-500"></i>
+        <span>リピート</span>
+      </button>
+
+      <button id="btn-clear-filters" type="button" class="hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 transition">
+        <i data-lucide="x" class="w-3.5 h-3.5"></i>
+        条件クリア
+      </button>
+
+      <!-- Compact Inline Stats (Right-aligned on desktop, concise on mobile) -->
+      <div class="w-full sm:w-auto sm:ml-auto flex items-center gap-3 text-xs text-slate-500 pt-0.5 sm:pt-0">
+        <span><strong id="stat-prefs" class="text-slate-800">0</strong>/47県</span>
+        <span class="text-slate-300">•</span>
+        <span>リピート <strong id="stat-repeats" class="text-orange-600">0</strong>県</span>
+        <span class="text-slate-300">•</span>
+        <span>記録 <strong id="stat-photos" class="text-slate-800">0</strong>件 (<strong id="stat-days" class="text-slate-800">0</strong>日)</span>
+      </div>
+    </section>
+
+    <!-- VIEW 1: MAP + FOCUSED PREFECTURE PANEL -->
+    <section id="view-map" class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+      <!-- Left: Map & Quick Strip -->
+      <div class="lg:col-span-7 flex flex-col gap-2.5">
+        <!-- 1-Row Horizontally Scrollable Visited Prefecture Quick Strip (Great for Mobile!) -->
+        <div class="flex items-center gap-2">
+          <span class="text-[11px] font-semibold text-slate-400 shrink-0 hidden sm:inline">訪問済み:</span>
+          <div id="quick-pref-pills" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 flex-1"></div>
+        </div>
+
+        <!-- Map Canvas Card -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div id="map-wrapper" class="relative w-full h-[360px] sm:h-[490px] lg:h-[560px] bg-gradient-to-b from-sky-50/70 to-indigo-50/35 select-none">
+            <div id="map-loading" class="absolute inset-0 flex flex-col items-center justify-center gap-2 text-slate-500 text-sm">
+              <div class="w-6 h-6 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin"></div>
+              <span>日本地図を読み込み中...</span>
+            </div>
+            <div id="map-error" class="hidden absolute inset-0 flex flex-col items-center justify-center p-6 text-center gap-2">
+              <i data-lucide="wifi-off" class="w-7 h-7 text-slate-400"></i>
+              <p class="text-sm font-semibold text-slate-700">地図の描画に失敗しました</p>
+              <button id="btn-retry-map" type="button" class="mt-1 px-3.5 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700">再試行</button>
+            </div>
+
+            <svg id="japan-map-svg" class="w-full h-full"></svg>
+
+            <!-- Top-Left: Map Color Mode Switch -->
+            <div class="absolute top-2.5 left-2.5 z-10 inline-flex bg-white/95 backdrop-blur-sm border border-slate-200 rounded-xl p-0.5 shadow-sm text-[11px]">
+              <button type="button" data-color-mode="album" class="color-mode-btn px-2.5 py-1 rounded-lg font-semibold transition">アルバム枚数</button>
+              <button type="button" data-color-mode="visits" class="color-mode-btn px-2.5 py-1 rounded-lg font-medium transition">訪問回数</button>
+            </div>
+
+            <!-- Top-Right: Compact Zoom Controls -->
+            <div class="absolute top-2.5 right-2.5 z-10 inline-flex items-center bg-white/95 backdrop-blur-sm border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+              <button id="zoom-in" type="button" class="p-1.5 text-slate-600 hover:bg-slate-50 border-r border-slate-100" title="拡大" aria-label="地図を拡大">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+              </button>
+              <button id="zoom-out" type="button" class="p-1.5 text-slate-600 hover:bg-slate-50 border-r border-slate-100" title="縮小" aria-label="地図を縮小">
+                <i data-lucide="minus" class="w-3.5 h-3.5"></i>
+              </button>
+              <button id="zoom-reset" type="button" class="px-2 py-1.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50" title="全体表示に戻す">
+                全体
+              </button>
+            </div>
+
+            <!-- Hover Tooltip (Desktop only) -->
+            <div id="map-tooltip" class="hidden pointer-events-none absolute z-20 bg-slate-900/95 text-white text-xs rounded-xl px-3 py-2 shadow-lg max-w-[230px]"></div>
+
+            <!-- Bottom Legend -->
+            <div id="map-legend" class="absolute bottom-2.5 left-2.5 right-2.5 sm:right-auto bg-white/90 backdrop-blur-sm border border-slate-200/90 rounded-xl px-2.5 py-1.5 shadow-sm text-[11px] text-slate-600 flex flex-wrap items-center gap-x-2.5 gap-y-1"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Focused Prefecture Detail Box -->
+      <div id="pref-box-panel" class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 shadow-sm flex flex-col lg:max-h-[602px] scroll-mt-16">
+        <button id="local-setup" type="button">この端末で見る</button>
+          <div id="box-header" class="p-4 border-b border-slate-100 shrink-0"></div>
+        <div id="box-timeline-wrap" class="px-4 py-2.5 bg-slate-50/70 border-b border-slate-100 shrink-0 hidden"></div>
+        <div id="box-photos-list" class="p-3 sm:p-4 lg:overflow-y-auto custom-scroll flex-1 space-y-3"></div>
+      </div>
+    </section>
+
+    <!-- VIEW 2: ALL PREFECTURE BOXES -->
+    <section id="view-boxes" class="hidden space-y-4">
+      <!-- Region Progress Summary -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm sm:text-base font-bold text-slate-900">地方別の制覇状況 & 都道府県ボックス</h2>
+            <p class="text-xs text-slate-500">各県のGoogleフォトアルバムへすぐアクセスできます</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="box-sort" aria-label="並び順" class="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/25">
+              <option value="album">アルバム枚数順</option>
+              <option value="visits">訪問回数順</option>
+              <option value="latest">最新訪問順</option>
+              <option value="north">北から順（北海道→沖縄）</option>
+            </select>
+            <label class="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer select-none bg-slate-50 px-2.5 py-1.5 rounded-lg border border-slate-200">
+              <input id="show-empty-boxes" type="checkbox" class="rounded text-indigo-600 focus:ring-indigo-500" />
+              <span>未訪問も表示</span>
+            </label>
+          </div>
+        </div>
+        <div id="region-progress-grid" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2"></div>
+      </div>
+
+      <div id="boxes-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5"></div>
+    </section>
+
+    <!-- VIEW 3: UNKNOWN LOCATION & OVERSEAS -->
+    <section id="view-unknown" class="hidden space-y-4">
+      <div class="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="text-sm sm:text-base font-bold text-slate-900">場所不明・海外エリアのGoogleフォトアルバム</h2>
+            <p class="text-xs text-slate-500 mt-0.5">位置情報がない写真（計431枚・4本）と海外写真（11枚）をまとめてスワイプ閲覧できます。</p>
+          </div>
+          <button id="btn-add-unknown" type="button" class="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shadow-sm transition self-start sm:self-auto">
+            <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+            場所不明を追加
+          </button>
+        </div>
+        <div id="unknown-albums-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5"></div>
+      </div>
+
+      <div class="space-y-2">
+        <div class="flex items-center justify-between px-1">
+          <h3 class="text-xs font-bold text-slate-500 uppercase tracking-wide">アプリ内に記録された場所不明メモ</h3>
+          <span id="unknown-memo-count" class="text-xs text-slate-400"></span>
+        </div>
+        <div id="unknown-list" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Mobile Bottom Navigation Bar -->
+  <nav class="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-sm border-t border-slate-200 px-2 py-1.5 flex items-center justify-around" aria-label="モバイルナビゲーション">
+    <button type="button" data-tab="map" class="tab-btn-mobile flex-1 flex flex-col items-center gap-0.5 py-1 rounded-xl text-[11px] font-semibold transition">
+      <i data-lucide="map" class="w-4 h-4"></i>
+      <span>地図</span>
+    </button>
+    <button type="button" data-tab="boxes" class="tab-btn-mobile flex-1 flex flex-col items-center gap-0.5 py-1 rounded-xl text-[11px] font-medium transition">
+      <i data-lucide="layout-grid" class="w-4 h-4"></i>
+      <span>県ボックス</span>
+    </button>
+    <button type="button" data-tab="unknown" class="tab-btn-mobile flex-1 flex flex-col items-center gap-0.5 py-1 rounded-xl text-[11px] font-medium transition relative">
+      <i data-lucide="inbox" class="w-4 h-4"></i>
+      <span>不明・海外</span>
+      <span id="unknown-badge-mobile" class="absolute top-0.5 right-6 px-1.5 rounded-full text-[9px] font-bold bg-amber-100 text-amber-800">0</span>
+    </button>
+  </nav>
+
+  <!-- Modal: Add / Edit Photo -->
+  <div id="photo-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4">
+    <div class="bg-white rounded-t-2xl sm:rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg overflow-hidden max-h-[92vh] flex flex-col">
+      <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between shrink-0">
+        <h3 id="modal-title" class="text-sm sm:text-base font-bold text-slate-900">写真をボックスに追加</h3>
+        <button id="modal-close" type="button" class="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100" aria-label="閉じる">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <form id="photo-form" class="p-5 space-y-3.5 overflow-y-auto custom-scroll">
+        <input type="hidden" id="field-id" />
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="field-pref" class="block text-xs font-semibold text-slate-700 mb-1">都道府県ボックス</label>
+            <select id="field-pref" required class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500"></select>
+          </div>
+          <div>
+            <label for="field-date" class="block text-xs font-semibold text-slate-700 mb-1">撮影日</label>
+            <input id="field-date" type="date" required class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500" />
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="field-city" class="block text-xs font-semibold text-slate-700 mb-1">市区町村・エリア</label>
+            <input id="field-city" type="text" placeholder="例: 廿日市市、箱根町、港区" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500" />
+          </div>
+          <div>
+            <label for="field-spot" class="block text-xs font-semibold text-slate-700 mb-1">場所名・スポット名</label>
+            <input id="field-spot" type="text" required placeholder="例: 嚴島神社、大石公園" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500" />
+          </div>
+        </div>
+        <div>
+          <label for="field-url" class="block text-xs font-semibold text-slate-700 mb-1">GoogleフォトURL（任意）</label>
+          <input id="field-url" type="url" placeholder="https://photos.google.com/..." class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500" />
+        </div>
+        <div>
+          <label for="field-memo" class="block text-xs font-semibold text-slate-700 mb-1">思い出メモ（任意）</label>
+          <textarea id="field-memo" rows="2" placeholder="誰と行ったか、季節の様子など..." class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500"></textarea>
+        </div>
+        <div id="field-file-wrap">
+          <label for="field-file" class="block text-xs font-semibold text-slate-700 mb-1">サムネイル添付（任意・自動で軽量リサイズ保存）</label>
+          <input id="field-file" type="file" accept="image/*" class="block w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100" />
+          <div id="field-thumb-preview" class="hidden mt-2 flex items-center gap-2">
+            <img id="field-thumb-img" src="" alt="プレビュー" class="w-12 h-12 rounded-lg object-cover border border-slate-200" />
+            <button id="field-thumb-remove" type="button" class="text-xs text-rose-600 hover:underline">サムネイルを削除</button>
+          </div>
+        </div>
+        <div class="pt-3 flex items-center justify-between gap-2 border-t border-slate-100">
+          <button id="modal-delete" type="button" class="hidden px-3 py-2 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 transition">削除</button>
+          <div class="flex items-center gap-2 ml-auto">
+            <button id="modal-cancel" type="button" class="px-4 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-medium text-slate-600 hover:bg-slate-50">キャンセル</button>
+            <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm">保存する</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Swipeable Spot / Photo Viewer -->
+  <dialog id="preview-modal" class="hidden" aria-labelledby="preview-title">
+    <header class="pv-head">
+      <button id="preview-close" type="button" aria-label="閉じる">×</button>
+      <div class="pv-info" aria-live="polite" aria-atomic="true">
+        <h3 id="preview-title"></h3>
+        <p id="preview-meta"></p>
+      </div>
+      <span id="preview-counter"></span>
+    </header>
+    <div id="preview-stage">
+      <div id="preview-body"></div>
+      <button id="preview-prev" type="button" aria-label="前の写真へ">‹</button>
+      <button id="preview-next" type="button" aria-label="次の写真へ">›</button>
+    </div>
+    <footer class="pv-foot">
+      <p id="preview-caption" hidden></p>
+      <div id="preview-filmstrip" aria-label="写真一覧"></div>
+      <div id="preview-footer-actions">
+        <button type="button" data-gallery-import>＋ 写真を選ぶ</button>
+        <a id="preview-external" target="_blank" rel="noopener noreferrer">元の写真 ↗</a>
+        <button id="preview-edit-btn" type="button">場所を編集</button>
+      </div>
+    </footer>
+  </dialog>
+
+  <div id="batch-import-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4">
+    <div class="bg-white rounded-t-2xl sm:rounded-2xl shadow-xl border border-slate-200 w-full max-w-2xl overflow-hidden max-h-[92vh] flex flex-col">
+      <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2 shrink-0">
+        <div class="min-w-0">
+          <h3 id="batch-import-title" class="text-sm sm:text-base font-bold text-slate-900">写真から自動取り込み（GPS・撮影日判定）</h3>
+          <p id="batch-import-subtitle" class="text-[11px] text-slate-500">写真を選ぶだけでGPS位置情報から都道府県と撮影日を自動判定します</p>
+        </div>
+        <button id="batch-import-close" type="button" class="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100" aria-label="閉じる">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="p-4 sm:p-5 space-y-4 overflow-y-auto custom-scroll flex-1">
+        <label for="batch-file-input" class="block border-2 border-dashed border-indigo-200 hover:border-indigo-400 bg-indigo-50/40 hover:bg-indigo-50/70 rounded-2xl p-5 text-center cursor-pointer transition">
+          <div class="w-11 h-11 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center mx-auto mb-2">
+            <i data-lucide="images" class="w-5 h-5"></i>
+          </div>
+          <p class="text-xs sm:text-sm font-bold text-indigo-900">ここをタップして写真を選択（複数枚OK）</p>
+          <p class="text-[11px] text-slate-500 mt-1">※AndroidのGoogleフォト「共有」→「写真マップ」からも自動で開けます</p>
+          <input id="batch-file-input" type="file" accept="image/*" multiple class="hidden" />
+        </label>
+
+        <div id="batch-import-status" class="hidden text-xs font-medium text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-xl px-3.5 py-2.5 flex items-center gap-2"></div>
+        <button id="gallery-apply" type="button" hidden data-apply-pref class="rounded-xl bg-indigo-100 text-indigo-800 w-full text-sm p-3"></button>
+        <div id="batch-import-list" class="space-y-2.5"></div>
+      </div>
+
+      <div class="px-5 py-3.5 border-t border-slate-100 flex items-center justify-between gap-2 bg-slate-50/60 shrink-0">
+        <span id="batch-import-summary" class="text-xs text-slate-500">写真が選択されていません</span>
+        <div class="flex items-center gap-2">
+          <button id="batch-import-cancel" type="button" class="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-medium text-slate-600 hover:bg-slate-50">閉じる</button>
+          <button id="batch-import-save" type="button" disabled class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-semibold shadow-sm transition">ボックスにまとめて追加</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Edit Prefecture Google Photos Album Links -->
+  <div id="album-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4">
+    <div class="bg-white rounded-t-2xl sm:rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg overflow-hidden max-h-[92vh] flex flex-col">
+      <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between shrink-0">
+        <h3 id="album-modal-title" class="text-sm sm:text-base font-bold text-slate-900">Googleフォト アルバム設定</h3>
+        <button id="album-modal-close" type="button" class="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100" aria-label="閉じる">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <form id="album-form" class="p-5 space-y-3.5 overflow-y-auto custom-scroll">
+        <input type="hidden" id="album-field-pref" />
+        <div>
+          <label for="album-field-url" class="block text-xs font-semibold text-slate-700 mb-1">メイン アルバムURL（Googleフォト）</label>
+          <input id="album-field-url" type="url" placeholder="https://photos.google.com/album/..." class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500" />
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="sm:col-span-2">
+            <label for="album-field-title" class="block text-xs font-semibold text-slate-700 mb-1">アルバム名（任意）</label>
+            <input id="album-field-title" type="text" placeholder="例: 北海道旅行まとめ" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500" />
+          </div>
+          <div>
+            <label for="album-field-count" class="block text-xs font-semibold text-slate-700 mb-1">枚数（目安）</label>
+            <input id="album-field-count" type="number" min="0" placeholder="0" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500" />
+          </div>
+        </div>
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-slate-700">追加サブアルバム（任意）</span>
+            <button id="album-add-extra" type="button" class="text-xs font-semibold text-indigo-600 hover:text-indigo-800 inline-flex items-center gap-1">
+              <i data-lucide="plus" class="w-3.5 h-3.5"></i>追加枠を足す
+            </button>
+          </div>
+          <div id="album-extras-list" class="space-y-2"></div>
+        </div>
+        <div class="pt-3 flex items-center justify-between gap-2 border-t border-slate-100">
+          <button id="album-reset-default" type="button" class="text-xs font-medium text-slate-500 hover:text-rose-600">初期設定に戻す</button>
+          <div class="flex items-center gap-2 ml-auto">
+            <button id="album-modal-cancel" type="button" class="px-4 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-medium text-slate-600 hover:bg-slate-50">キャンセル</button>
+            <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm">保存する</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="hidden fixed bottom-20 sm:bottom-5 right-4 sm:right-5 z-50 bg-slate-900 text-white text-xs sm:text-sm font-medium px-4 py-2.5 rounded-xl shadow-lg flex items-center gap-2 max-w-[90vw]"></div>
+
+
+  <!-- Private Data Lock Screen (AES-256-GCM) -->
+  <div id="lock-screen" class="fixed inset-0 z-[60] bg-slate-950/95 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-sm p-6 space-y-5">
+      <div class="text-center space-y-2">
+        <img src="./icons/icon-192.png" alt="日本写真マップ" class="w-16 h-16 rounded-2xl mx-auto shadow-md" />
+        <h1 class="text-lg font-bold text-slate-900">日本写真マップ</h1>
+        <p class="text-xs text-slate-500">プライベートデータ保護のため暗号化されています。<br/>合言葉または設定済みの端末認証で開けます。</p>
+      </div>
+
+      <p class="text-xs text-indigo-700">認証後、「この端末で見る」で選んだ写真は次回から認証不要です。</p>
+      <a class="block text-xs text-indigo-700" href="./">起動画面に戻る</a>
+      <form id="unlock-form" class="space-y-3.5">
+        <button hidden id="device-unlock" type="button" class="w-full py-3 rounded-xl bg-teal-700 text-white text-sm font-bold">指紋などの端末認証で開く</button>
+        <div>
+          <label for="unlock-pass" class="block text-xs font-semibold text-slate-700 mb-1">合言葉（パスフレーズ）</label>
+          <div class="relative">
+            <input id="unlock-pass" type="password" autocomplete="current-password" required placeholder="パスフレーズを入力..." class="w-full pl-3.5 pr-10 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" />
+            <button id="toggle-pass-vis" type="button" class="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600" aria-label="表示切替">
+              <i data-lucide="eye" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+
+        <label hidden id="device-option" class="flex gap-2 items-start rounded-xl bg-teal-50 p-3 text-sm font-medium text-teal-900">
+          <input type="checkbox" id="device-opt" autocomplete="off" class="mt-1" />
+          <span>次回から指紋などで開く<span class="block text-xs mt-1 font-normal">このブラウザに合言葉を暗号化して保存します。端末のPINなどでも開ける場合があります。</span></span>
+        </label>
+        <p id="device-note" class="text-xs text-slate-600" aria-live="polite">端末認証の対応状況を確認中です。</p>
+        <p class="text-xs text-slate-600">合言葉は復旧に必要です。必ず別に保管してください。旧版からの移行時は先に他のタブを閉じてください。</p>
+        <p class="text-xs text-slate-500">共有した写真の一時ファイルは登録まで端末に平文で残ります。旧版の共有分は保全のため登録後も残ります。GPS判定は端末内で行います。<br>保護版 JPM7a ・ <span id="data-status">初期ファイル読込中</span>
+          <br><span id="worker-version" aria-live="polite">共有機能は未確認です</span></p>
+
+        <button id="local-reload" type="button" hidden class="text-indigo-700 underline">画面を更新する</button>
+        <p role="alert" id="unlock-error" class="hidden text-xs font-medium text-rose-600 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2"></p>
+
+        <button id="unlock-submit" disabled type="submit" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold shadow-sm transition flex items-center justify-center gap-2">
+          <i data-lucide="unlock" class="w-4 h-4"></i>
+          <span>ロックを解除して開く</span>
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <dialog id="device-dialog" aria-labelledby="device-title" style="margin:auto;width:min(92vw,24rem);border-radius:1.25rem;padding:1.4rem;line-height:1.65">
+    <h2 id="device-title" class="text-lg font-bold">端末認証を設定</h2>
+    <p class="text-sm my-3">この端末を解除できる人は写真を開ける場合があります。本人専用の端末で設定してください。合言葉はこのブラウザに暗号化して保存します。</p>
+    <p class="text-xs text-slate-600 mb-4">パスキーは同期される場合があります。登録と確認で認証を2回求められます。中断や非対応でもパスキーが端末側に残る場合があります。</p>
+    <button id="device-start" type="button" class="w-full py-3 rounded-xl bg-teal-700 text-white text-sm font-bold">パスキーを登録する</button>
+    <button id="device-skip" type="button" class="w-full py-2 mt-2 text-sm">設定せずに開く</button>
+  </dialog>
+  <style>
+  #local-settings{margin:auto;background:white;color:#17223a;padding:16px;width:min(94vw,560px);max-height:90dvh;overflow:auto;border:0;border-radius:18px;font:14px/1.45 system-ui,sans-serif}
+  #local-settings::backdrop{background:#101729ac}
+  #local-settings button,#local-setup{border-radius:10px;background:#ececfe;color:#3934af;padding:10px;font-weight:600;min-height:42px}
+  #local-setup{font-size:13px;margin:4px 0}
+  #local-settings #local-save{background:#453acf;color:white;flex:1}
+  #local-settings button:disabled{opacity:.45}
+  #local-settings #local-disable{color:#a32b28;background:#fff5f5;margin-top:10px}
+  #local-list{max-height:32dvh;overflow:auto;margin:8px 0}
+  #local-list label{display:flex;gap:10px;align-items:center;border-top:1px solid #e4e6ee;padding:6px;overflow-wrap:anywhere}
+  #local-list img{width:68px;height:68px;object-fit:contain;background:#101626;border-radius:8px}
+  #local-settings input{min-width:19px;height:19px;vertical-align:middle}
+  #local-settings p{margin:6px 0}
+  #local-message{color:#a53214}
+  </style>
+  <dialog id="local-settings" aria-labelledby="local-title">
+    <h2 id="local-title" style="font-size:18px;font-weight:700">この端末で認証なしで見る</h2>
+    <p>次回から同じブラウザで開くと、選んだ写真を先に表示します。管理・編集には認証が必要です。</p>
+    <p id="local-info"></p>
+    <button id="local-all" type="button">すべて選択</button>
+    <div id="local-list"></div>
+    <p id="local-message" role="status"></p>
+    <div style="padding:10px;background:#fff6e4;border-radius:10px;margin-bottom:10px">
+      <p>このブラウザを使える人はロック後も写真・都道府県・市区町村・記録日時を見られます。閲覧用コピーは暗号化されず、同じサイトのスクリプトからも読み取れます。</p>
+      <p>元の記録を変更・削除してもコピーは残ります。自動更新や他の端末への送信はしません。サイトデータの消去などでコピーが失われることがあります。</p>
+      <label><input type="checkbox" id="local-consent" autocomplete="off"> 選んだ写真の閲覧用コピーを保存する</label>
+    </div>
+    <div style="display:flex;gap:8px">
+      <button type="button" id="local-cancel">閉じる</button>
+      <button type="button" id="local-save" disabled>保存して見る</button>
+    </div>
+    <button type="button" id="local-disable" hidden>閲覧用コピーだけを削除し、自動表示を停止</button>
+  </dialog>
+  <script src="./japan-geo.js"></script>
+  <script src="./local.js?v=JPM7a"></script>
+  <script src="./exif-gps.js?v=JPM7a"></script>
+  <script src="./vault.js?v=JPM7a"></script>
+  <script src="./inbox.js?v=JPM7a"></script>
+  <script src="./device.js?v=JPM7a"></script>
+  <script src="./app.js?v=JPM7a"></script>
+<script>
+if (!window.mapReady && navigator.serviceWorker) {
+  document.getElementById('worker-version').textContent='更新が必要です。オンラインで起動画面に戻ってください。';
+  const reload=document.getElementById('local-reload');
+  reload.hidden=false;
+  reload.onclick=()=>location.replace('./');
+  navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(()=>{});
+}
+</script>
+</body>
+</html>
+

@@ -1,10 +1,10 @@
 'use strict';
-importScripts('./inbox.js?v=JPM5a');
-const BUILD = 'JPM5a';
+importScripts('./inbox.js?v=JPM7a');
+const BUILD = 'JPM7a';
 const SHELL = 'japan-photo-map-shell-' + BUILD;
 const here = path => new URL(path, self.location.href).href;
-const scripts = ['exif-gps.js', 'vault.js', 'inbox.js', 'device.js', 'app.js'].map(s => './' + s + '?v=' + BUILD);
-const local = ['./index.html', './manifest.json', './japan-geo.js', ...scripts,
+const scripts = ['local.js','reader.js','exif-gps.js', 'vault.js', 'inbox.js', 'device.js', 'app.js'].map(s => './' + s + '?v=' + BUILD);
+const local = ['./manage.html', './index.html', './manifest.json', './japan-geo.js', ...scripts,
   './data.enc.json', './icons/icon-192.png', './icons/icon-512.png'];
 const vendors = [
   'https://cdn.tailwindcss.com/3.4.17',
@@ -21,7 +21,12 @@ async function installShell() {
     if (!response.ok) throw new Error('配信ファイルが取得できません');
     if (url === here('./index.html')) {
       const html = await response.clone().text();
-      if (!scripts.every(s => html.includes('src="' + s + '"'))) throw new Error('画面の版が不一致です');
+      const entry=scripts.filter(s=>/reader|local/.test(s));
+      if (!entry.every(s => html.includes('src="' + s + '"'))) throw new Error('画面の版が不一致です');
+    }
+    if(url===here('./manage.html')){
+      const html=await response.clone().text();
+      if(!scripts.filter(s=>!s.includes('reader.js')).every(s=>html.includes('src="'+s+'"')))throw Error('管理画面の版が不一致です');
     }
     if (scripts.some(s => here(s) === url)) {
       const source = await response.clone().text();
@@ -108,6 +113,8 @@ self.addEventListener('fetch', e => {
   parsed.hash = '';
   if (parsed.href === here('./') || parsed.href === here('./index.html')) {
     e.respondWith(serve(here('./index.html')));
+  } else if(parsed.href===here('./manage.html')){
+    e.respondWith(serve(here('./manage.html')));
   } else if (scripts.some(s => here(s.split('?')[0]) === parsed.href)) {
     e.respondWith(failure('アプリの版が異なります。再読み込みしてください。', 409));
   }

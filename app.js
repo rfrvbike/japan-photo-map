@@ -1,4 +1,4 @@
-// JPM5a
+// JPM7a
 (function () {
   const byId = id => document.getElementById(id);
   let deferredInstallPrompt = null;
@@ -7,6 +7,8 @@
   const sw = navigator.serviceWorker;
   const swStatus = byId('worker-version');
   let verified = null;
+  window.mapReady=true;
+  byId('local-reload').onclick=()=>location.reload();
   function verifyWorker() {
     if (!sw?.controller) return;
     const target = sw.controller;
@@ -21,10 +23,14 @@
       clearTimeout(timeout);
       ch.port1.close();
       if (sw.controller !== target) return;
-      if (e.data === 'JPM5a') {
+      if (e.data === 'JPM7a') {
         verified = target;
-        swStatus.textContent = '共有機能 JPM5a 確認済み';
-      } else swStatus.textContent = '版が異なります。再読み込みしてください。';
+        byId('local-reload').hidden=true;
+        swStatus.textContent = '共有機能 JPM7a 確認済み';
+      } else {
+        byId('local-reload').hidden=false;
+        swStatus.textContent='版が異なります。再読み込みしてください。';
+      }
     };
     target.postMessage({type:'JPM_VERSION'}, [ch.port2]);
   }
@@ -2331,6 +2337,8 @@
       lockScreen.classList.add('hidden');
       document.body.classList.remove('locked');
       initMap();
+      if(window.LocalAlbum)LocalAlbum.setup(()=>state.photos,()=>appBooted && !busy && workerReady() &&
+        document.body.isConnected && !document.body.classList.contains('locked') && byId('local-setup')?.isConnected);
       transact(() => pendingShares(true));
     
   }
