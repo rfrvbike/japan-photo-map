@@ -1,15 +1,13 @@
-// JPM7a
+// JPM8a
 (() => {
   'use strict';
   const $=id=>document.getElementById(id);
   const home=$('local-home'),filter=$('filter'),dialog=$('local-view'),stage=$('local-stage');
-  const admin=()=>location.replace('./manage.html');
   if(self!==top)return;
-  if(new URLSearchParams(location.search).has('shared')){
+  if(new URLSearchParams(location.search).get('shared')==='1'){
     location.replace('./manage.html?shared=1');return;
   }
-  if(!window.LocalAlbum){admin();return;}
-  let rows=[],visible=[],rev=null,epoch=0,pos=0,drag=null,checking=false,registered=false;
+  let rows=[],visible=[],rev=null,epoch=0,pos=0,drag=null,checking=false;
   const urls=new Set();
   function clear(){
     epoch++;rev=null;drag=null;home.hidden=true;
@@ -18,6 +16,10 @@
     for(const url of urls)URL.revokeObjectURL(url);
     urls.clear();rows=[];visible=[];
     $('status').hidden=false;
+    $('controls').hidden=true;
+    $('empty').hidden=true;
+    $('local-play').disabled=true;
+    $('local-play').textContent='写真を見る';
   }
   function drawable(p){
     return p && p.image instanceof Blob && p.image.type==='image/jpeg' && p.image.size>0 &&
@@ -93,20 +95,34 @@
       return await Promise.race([read(),new Promise((_,fail)=>{timer=setTimeout(()=>fail(Error()),7000)})]);
     }finally{clearTimeout(timer)}
   }
-  async function load(){
+  function blank(mode){
     clear();
+    if(document.hidden)return;
+    try{drawMap(new Map())}catch{$('local-map').hidden=true}
+    const error=mode==='error',busy=mode==='loading';
+    $('empty-title').textContent=busy?'写真を確認しています…':error?'閲覧用の写真を読み込めませんでした':'閲覧用コピーがありません';
+    $('empty-detail').textContent=busy?'':error?'元の写真や記録は変更していません。サイトデータは消さずに、再度お試しください。':'元の写真や記録はそのままです。既存の写真を表示するには、右上の「管理」から一度認証して「この端末で見る」を選んでください。';
+    $('retry').hidden=!error;
+    $('empty').hidden=false;
+    $('status').hidden=true;
+    home.hidden=false;
+  }
+  async function load(){
+    blank('loading');
     const ticket=epoch;
     if(document.hidden)return;
     try{
       const data=await timed(LocalAlbum.read);
       if(ticket!==epoch)return;
-      if(!data.rev || !Array.isArray(data.items)||!data.items.length||!data.items.every(drawable)){admin();return;}
-      if(await timed(LocalAlbum.revision)!==data.rev){if(ticket===epoch)admin();return;}
+      if(!Array.isArray(data.items))throw Error();
+      if(!data.items.length){blank('empty');return;}
+      if(!data.rev||!data.items.every(drawable))throw Error();
+      if(await timed(LocalAlbum.revision)!==data.rev)throw Error();
       if(ticket!==epoch || document.hidden)return;
-      if(!rev && !registered){
-        registered=true;
-        navigator.serviceWorker?.register('./sw.js',{updateViaCache:'none'}).catch(()=>{});
-      }
+      $('local-map').replaceChildren();
+      $('empty').hidden=true;
+      $('controls').hidden=false;
+      $('local-play').disabled=false;
       rev=data.rev;
       const counts=new Map();
       rows=data.items.map(p=>{
@@ -117,23 +133,33 @@
       filter.add(new Option('すべて',''));
       for(const [place,n] of counts)filter.add(new Option(place+'（'+n+'）',place));
       drawMap(counts);render();$('status').hidden=true;home.hidden=false;
-    }catch{if(ticket===epoch){clear();admin()}}
+    }catch{if(ticket===epoch)blank('error')}
   }
   async function check(){
-    if(home.hidden)return false;
+    if(home.hidden||rev===null)return false;
     const ticket=epoch;
     try{
       const current=await timed(LocalAlbum.revision);
       if(ticket!==epoch)return false;
       if(current===rev)return true;
       void load();
-    }catch{if(ticket===epoch){clear();admin()}}
+    }catch{if(ticket===epoch)blank('error')}
     return false;
   }
   addEventListener('pagehide',clear);
   addEventListener('pageshow',e=>{if(e.persisted)void load()});
   document.addEventListener('visibilitychange',()=>{if(document.hidden)clear();else void load()});
-  if(LocalAlbum.channel)LocalAlbum.channel.onmessage=()=>void load();
+  $('retry').onclick=()=>void load();
+  const sw=navigator.serviceWorker;
+  const ready=sw?.register('./sw.js',{updateViaCache:'none'}).then(()=>sw.ready).catch(()=>{});
+  $('local-manage').onclick=async e=>{
+    if(!ready || sw.controller || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)return;
+    e.preventDefault();
+    const href=e.currentTarget.href;
+    await Promise.race([ready,new Promise(done=>setTimeout(done,1500))]);
+    if(!document.hidden)location.assign(href);
+  };
+  if(window.LocalAlbum?.channel)LocalAlbum.channel.onmessage=()=>void load();
   setInterval(async()=>{if(checking||home.hidden)return;checking=true;try{await check()}finally{checking=false}},3000);
   void load();
 })();

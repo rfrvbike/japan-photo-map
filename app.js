@@ -1,4 +1,4 @@
-// JPM7a
+// JPM8a
 (function () {
   const byId = id => document.getElementById(id);
   let deferredInstallPrompt = null;
@@ -7,6 +7,7 @@
   const sw = navigator.serviceWorker;
   const swStatus = byId('worker-version');
   let verified = null;
+  if(!document.documentElement.dataset.entry)return;
   window.mapReady=true;
   byId('local-reload').onclick=()=>location.reload();
   function verifyWorker() {
@@ -23,10 +24,10 @@
       clearTimeout(timeout);
       ch.port1.close();
       if (sw.controller !== target) return;
-      if (e.data === 'JPM7a') {
+      if (e.data === 'JPM8a') {
         verified = target;
         byId('local-reload').hidden=true;
-        swStatus.textContent = '共有機能 JPM7a 確認済み';
+        swStatus.textContent = '共有機能 JPM8a 確認済み';
       } else {
         byId('local-reload').hidden=false;
         swStatus.textContent='版が異なります。再読み込みしてください。';
@@ -112,7 +113,7 @@
     if (lockBtn) {
       lockBtn.addEventListener('click', () => {
         document.body.replaceChildren();
-        location.reload();
+        location.replace('./');
 
       });
     }
@@ -2197,7 +2198,7 @@
           if (!auto) alert('未登録の共有はありません。');
           return;
         }
-        if (auto && !new URLSearchParams(location.search).has('shared')) {
+        if (auto && document.documentElement.dataset.entry!=='share') {
           showToast('未登録の共有があります。データ管理メニューから開けます。');
           return;
         }
@@ -2490,6 +2491,6 @@
     }
   }
 
-  window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+
   initUnlockFlow();
 })();

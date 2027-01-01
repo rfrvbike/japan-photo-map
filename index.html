@@ -27,13 +27,21 @@ dialog button{background:#243349;color:white}button:disabled{opacity:.38}
 #local-stage img{width:100%;height:100%;object-fit:contain;pointer-events:none}
 #location{flex:1;min-width:0}#local-place{display:block;overflow:auto;white-space:nowrap;font-size:17px}#local-date{color:#ccd7ea;font-size:12px}
 footer{padding-bottom:calc(12px + env(safe-area-inset-bottom));color:#bdc8db;font-size:14px}
+#empty{padding:18px;background:white;border-radius:16px;border:1px solid #dce3ec}
+#empty h2{margin:0;font-size:17px}#empty p{margin:8px 0 0;line-height:1.7;color:#475569}
+#retry{margin-top:12px}
 </style></head>
-<body data-version="JPM7a">
-<div id="status"><p>日本写真マップ</p><a href="./manage.html">管理画面を開く</a></div>
+<body data-version="JPM8a">
+<div id="status"><p>日本写真マップ</p><a href="./manage.html#manage">管理</a></div>
 <main id="local-home" hidden>
-<header><img alt="" src="./icons/icon-192.png"><h1>日本写真マップ<small>このブラウザの閲覧用アルバム</small></h1><a id="local-manage" href="./manage.html">管理</a></header>
+<header><img alt="" src="./icons/icon-192.png"><h1>日本写真マップ<small>このブラウザの閲覧用アルバム</small></h1><a id="local-manage" href="./manage.html#manage">管理</a></header>
 <svg id="local-map" viewBox="0 0 356 373" aria-label="色の付いた都道府県を選択"></svg>
-<div class="row"><select id="filter" aria-label="都道府県"></select><button id="local-play">写真を見る</button></div>
+<section id="empty" hidden>
+  <h2 id="empty-title" role="status"></h2>
+  <p id="empty-detail"></p>
+  <button id="retry" type="button" hidden>もう一度読み込む</button>
+</section>
+<div class="row" id="controls" hidden><select id="filter" aria-label="都道府県"></select><button id="local-play">写真を見る</button></div>
 <section id="local-gallery" aria-label="写真一覧"></section>
 </main>
 <dialog id="local-view" aria-labelledby="local-place">
@@ -42,6 +50,6 @@ footer{padding-bottom:calc(12px + env(safe-area-inset-bottom));color:#bdc8db;fon
 <footer><button id="local-prev">‹ 前へ</button>左右にスワイプ<button id="local-next">次へ ›</button></footer>
 </dialog>
 <script src="./japan-geo.js"></script>
-<script src="./local.js?v=JPM7a"></script>
-<script src="./reader.js?v=JPM7a"></script>
+<script src="./local.js?v=JPM8a"></script>
+<script src="./reader.js?v=JPM8a"></script>
 </body></html>

@@ -1,4 +1,4 @@
-// JPM7a
+// JPM8a
 (() => {
   'use strict';
   const fields = ['japan_photo_box_v5','japan_photo_box_albums_v1','japan_photo_map_pass_v1'];

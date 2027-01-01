@@ -1,6 +1,6 @@
 'use strict';
-importScripts('./inbox.js?v=JPM7a');
-const BUILD = 'JPM7a';
+importScripts('./inbox.js?v=JPM8a');
+const BUILD = 'JPM8a';
 const SHELL = 'japan-photo-map-shell-' + BUILD;
 const here = path => new URL(path, self.location.href).href;
 const scripts = ['local.js','reader.js','exif-gps.js', 'vault.js', 'inbox.js', 'device.js', 'app.js'].map(s => './' + s + '?v=' + BUILD);

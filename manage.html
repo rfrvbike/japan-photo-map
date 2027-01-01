@@ -1,7 +1,18 @@
 <!DOCTYPE html>
-<html lang="ja">
+<html lang="ja" style="display:none">
 <head>
   <meta charset="UTF-8" />
+  <script>
+  (() => {
+    const shared=new URLSearchParams(location.search).get('shared')==='1';
+    if(location.hash!=='#manage' && !shared){location.replace('./');return;}
+    history.replaceState(null,'',location.pathname);
+    document.documentElement.dataset.entry=shared?'share':'manage';
+    document.documentElement.style.display='';
+    addEventListener('pagehide',()=>{document.documentElement.style.display='none'});
+    addEventListener('pageshow',e=>{if(e.persisted)location.replace('./')});
+  })();
+  </script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="robots" content="noindex, nofollow" />
   <meta name="mobile-web-app-capable" content="yes" />
@@ -122,7 +133,7 @@
   }
   </style>
 </head>
-<body data-version="JPM7a" class="locked min-h-screen flex flex-col bg-slate-50 text-slate-900">
+<body data-version="JPM8a" class="locked min-h-screen flex flex-col bg-slate-50 text-slate-900">
   <!-- Compact Single-Row Sticky Top Navigation -->
   <header class="bg-white/95 backdrop-blur-sm border-b border-slate-200 sticky top-0 z-30">
     <div class="max-w-7xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2 sm:gap-4">
@@ -558,7 +569,7 @@
       </div>
 
       <p class="text-xs text-indigo-700">認証後、「この端末で見る」で選んだ写真は次回から認証不要です。</p>
-      <a class="block text-xs text-indigo-700" href="./">起動画面に戻る</a>
+      <a class="block text-xs text-indigo-700" href="./">地図に戻る</a>
       <form id="unlock-form" class="space-y-3.5">
         <button hidden id="device-unlock" type="button" class="w-full py-3 rounded-xl bg-teal-700 text-white text-sm font-bold">指紋などの端末認証で開く</button>
         <div>
@@ -577,7 +588,7 @@
         </label>
         <p id="device-note" class="text-xs text-slate-600" aria-live="polite">端末認証の対応状況を確認中です。</p>
         <p class="text-xs text-slate-600">合言葉は復旧に必要です。必ず別に保管してください。旧版からの移行時は先に他のタブを閉じてください。</p>
-        <p class="text-xs text-slate-500">共有した写真の一時ファイルは登録まで端末に平文で残ります。旧版の共有分は保全のため登録後も残ります。GPS判定は端末内で行います。<br>保護版 JPM7a ・ <span id="data-status">初期ファイル読込中</span>
+        <p class="text-xs text-slate-500">共有した写真の一時ファイルは登録まで端末に平文で残ります。旧版の共有分は保全のため登録後も残ります。GPS判定は端末内で行います。<br>保護版 JPM8a ・ <span id="data-status">初期ファイル読込中</span>
           <br><span id="worker-version" aria-live="polite">共有機能は未確認です</span></p>
 
         <button id="local-reload" type="button" hidden class="text-indigo-700 underline">画面を更新する</button>
@@ -632,12 +643,12 @@
     <button type="button" id="local-disable" hidden>閲覧用コピーだけを削除し、自動表示を停止</button>
   </dialog>
   <script src="./japan-geo.js"></script>
-  <script src="./local.js?v=JPM7a"></script>
-  <script src="./exif-gps.js?v=JPM7a"></script>
-  <script src="./vault.js?v=JPM7a"></script>
-  <script src="./inbox.js?v=JPM7a"></script>
-  <script src="./device.js?v=JPM7a"></script>
-  <script src="./app.js?v=JPM7a"></script>
+  <script src="./local.js?v=JPM8a"></script>
+  <script src="./exif-gps.js?v=JPM8a"></script>
+  <script src="./vault.js?v=JPM8a"></script>
+  <script src="./inbox.js?v=JPM8a"></script>
+  <script src="./device.js?v=JPM8a"></script>
+  <script src="./app.js?v=JPM8a"></script>
 <script>
 if (!window.mapReady && navigator.serviceWorker) {
   document.getElementById('worker-version').textContent='更新が必要です。オンラインで起動画面に戻ってください。';
