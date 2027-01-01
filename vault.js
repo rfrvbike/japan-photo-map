@@ -1,4 +1,4 @@
-// JPM8a
+// JPM9a
 (() => {
   'use strict';
   const fields = ['japan_photo_box_v5','japan_photo_box_albums_v1','japan_photo_map_pass_v1'];
@@ -108,11 +108,15 @@
     return {seal,unseal};
   }
 
-  function database(existingOnly=false) {
+  function database(existingOnly=false,inspectOnly=false) {
     return new Promise((resolve,reject)=>{
       const req=indexedDB.open('jpm-photo-vault',1);
-      req.onupgradeneeded=()=>existingOnly ? req.transaction.abort() : req.result.createObjectStore('vault');
-      req.onerror=req.onblocked=()=>reject(new Notice(storageError));
+      let missing=false;
+      req.onupgradeneeded=()=>{
+        if(existingOnly){missing=inspectOnly;req.transaction.abort()}
+        else req.result.createObjectStore('vault');
+      };
+      req.onerror=req.onblocked=()=>missing?resolve(null):reject(new Notice(storageError));
       req.onsuccess=()=>{
         const db=req.result;
         db.onversionchange=()=>db.close();
@@ -130,7 +134,7 @@
       tx.onabort=()=>reject(reason || new Notice(storageError));
       const req=store.get('head');
       req.onsuccess=()=>{
-        try { act(req.result,store,x=>{value=x;}); }
+        try { act(req.result,store,x=>{value=x;},e=>{reason=e;tx.abort()}); }
         catch(e){ reason=e; tx.abort(); }
       };
     });
@@ -325,9 +329,47 @@
     return head;
   }
 
-  async function open(pass,initialPhotos,allPrefs,device=null) {
-    check(text(pass) && pass.length>0);
-    const secret=await crypto.subtle.importKey('raw',enc.encode(pass),'PBKDF2',false,['deriveKey']);
+  // Sign-in metadata is independent of photo revisions. Compare inside the same transaction.
+  const slot='browser-session-v1';
+  const expired='ログイン状態が変わりました。もう一度開いてください。';
+  const generation=row=>row?.generation??null;
+  function sessionTx(db,write,fn){
+    return transact(db,write,(h,s,done,stop)=>{
+      const q=s.get(slot);
+      q.onsuccess=()=>{try{done(fn(h,q.result,s))}catch(e){stop(e)}};
+    });
+  }
+  const usable=k=>k instanceof CryptoKey && k.type==='secret' && !k.extractable &&
+    k.algorithm.name==='PBKDF2' && k.usages.length===1 && k.usages[0]==='deriveKey';
+  async function inspect(){
+    const db=await database(true,true);
+    if(!db)return {generation:null,token:null};
+    try{
+      return await sessionTx(db,false,(h,row)=>{
+        const result={generation:generation(row),token:h?.step==='ready'?h.token:null,stored:!!row?.key};
+        if(row?.version===1 && cleanId(row.generation) && h?.step==='ready' &&
+           cleanId(h.token) && row.token===h.token && usable(row.key)){
+          if(legacy().some(x=>x!==null))return result;
+          result.key=row.key;
+          result.source=row.source;
+        }
+        return result;
+      });
+    }finally{db.close()}
+  }
+  const nextState=()=>({version:1,generation:encode(random(18))});
+  async function signOut(){
+    const db=await database(true);
+    try{await sessionTx(db,true,(_h,_row,s)=>{s.put(nextState(),slot)})}
+    finally{db.close()}
+  }
+
+  async function open(pass,initialPhotos,allPrefs,device=null,request=null){
+    const resume=request?.resume===true;
+    if(resume)check(device!==null && usable(request.before.key) && request.before.source===request.source,expired);
+    else check(text(pass) && pass.length>0);
+    const secret=resume?request.before.key:await crypto.subtle.importKey('raw',enc.encode(pass),'PBKDF2',false,['deriveKey']);
+    if(request?.remember)check(legacy().every(x=>x===null),'旧版の未移行記録があります。継続を外して合言葉で開き、移行の説明をご確認ください。');
     const c=codec(secret), prefs=new Set(allPrefs), db=await database(device!==null);
     let head, data;
     async function init(){
@@ -350,6 +392,47 @@
       return validate(await c.unseal(await get(db,rev),'revision:'+rev),prefs);
     }
 
+    let loginGen=null,initialized=false;
+    function confirmState(h,row,strict=false){
+      absent();
+      check(h?.step==='ready' && h.token===head.token && (!strict || h.rev===head.rev),clash);
+      check(generation(row)===loginGen,expired);
+    }
+    async function begin(request,valid){
+      const {before,resume,remember,source}=request;
+      loginGen=before.generation;
+      const changeLogin=!resume && (remember || before.stored);
+      const state=changeLogin?nextState():null;
+      if(remember){
+        check(navigator.locks && usable(secret) && cleanId(source));
+        Object.assign(state,{key:secret,source,token:head.token});
+      }
+      const checkStart=(h,row)=>{
+        confirmState(h,row,true);
+        check(valid() && (before.token===null || h.token===before.token),expired);
+        if(resume)check(usable(row?.key) && row.token===h.token && row.source===source &&
+          row.version===1 && cleanId(row.generation),expired);
+      };
+      try{
+        await sessionTx(db,changeLogin,(h,row,s)=>{
+          checkStart(h,row);
+          if(changeLogin)s.put(state,slot);
+        });
+        if(changeLogin)loginGen=state.generation;
+        initialized=true;
+        return true;
+      }catch(err){
+        if(!remember || before.stored)throw err;
+        // A browser can support the encrypted store but reject persistence of CryptoKey.
+        await sessionTx(db,false,checkStart);
+        initialized=true;
+        return false;
+      }
+    }
+    async function verify(strict=false){
+      check(initialized,expired);
+      await sessionTx(db,false,(h,row)=>confirmState(h,row,strict));
+    }
     const imported=new WeakMap();
     function allowRestore(v){
       const original=historicalLinks(v);
@@ -367,7 +450,13 @@
       }
       const after={...prev,rev:prev.rev+1};
       const record=await c.seal('revision:'+after.rev,next);
-      await change(db,prev,after,record,absent);
+      await sessionTx(db,true,(h,row,s)=>{
+        check(initialized,expired);
+        confirmState(h,row);
+        check(h.rev===prev.rev,clash);
+        s.add(record,after.rev);
+        s.put(after,'head');
+      });
       head=after;
       data=next;
     }
@@ -389,12 +478,12 @@
       get data(){return structuredClone(data);},
       get rev(){return head.rev;},
       get token(){return head.token;},
-      commit:guarded(commit),parse:guarded(parse),
+      begin:guarded(begin),verify:guarded(verify),commit:guarded(commit),parse:guarded(parse),
       exportFile:guarded(async()=>JSON.stringify(await c.seal('backup',data))),
       history:guarded(async()=>Array.from({length:head.rev-1},(_,i)=>head.rev-i-1)),
       read:guarded(async rev=>{const {photos,customAlbums}=await read(rev);return allowRestore({photos,customAlbums});}),
       close:()=>db.close()
     });
   }
-  window.PhotoVault=Object.freeze({open:guarded(open)});
+  window.PhotoVault=Object.freeze({open:guarded(open),inspect:guarded(inspect),signOut:guarded(signOut)});
 })();

@@ -1,4 +1,4 @@
-// JPM8a
+// JPM9a
 (function () {
   const byId = id => document.getElementById(id);
   let deferredInstallPrompt = null;
@@ -7,7 +7,7 @@
   const sw = navigator.serviceWorker;
   const swStatus = byId('worker-version');
   let verified = null;
-  if(!document.documentElement.dataset.entry)return;
+  const sharedLaunch=new URLSearchParams(location.search).get('shared')==='1';
   window.mapReady=true;
   byId('local-reload').onclick=()=>location.reload();
   function verifyWorker() {
@@ -24,10 +24,10 @@
       clearTimeout(timeout);
       ch.port1.close();
       if (sw.controller !== target) return;
-      if (e.data === 'JPM8a') {
+      if (e.data === 'JPM9a') {
         verified = target;
         byId('local-reload').hidden=true;
-        swStatus.textContent = '共有機能 JPM8a 確認済み';
+        swStatus.textContent = '共有機能 JPM9a 確認済み';
       } else {
         byId('local-reload').hidden=false;
         swStatus.textContent='版が異なります。再読み込みしてください。';
@@ -66,7 +66,7 @@
 
   async function decryptPayload(encObj, passphrase) {
     const enc = new TextEncoder();
-    const keyMaterial = await crypto.subtle.importKey(
+    const keyMaterial = passphrase instanceof CryptoKey ? passphrase : await crypto.subtle.importKey(
       'raw',
       enc.encode(passphrase),
       { name: 'PBKDF2' },
@@ -94,7 +94,7 @@
   }
 
   let appBooted = false;
-  async function bootApp(PAYLOAD, pass, device, register, sameVersion) {
+  async function bootApp(PAYLOAD, pass, device, register, sameVersion, request) {
     if (appBooted) throw Error('再読み込みしてください。');
     const lockScreen = byId('lock-screen');
 
@@ -106,15 +106,6 @@
         try { await deferredInstallPrompt.userChoice; } catch (e) {}
         deferredInstallPrompt = null;
         installBtn.classList.add('hidden');
-      });
-    }
-
-    const lockBtn = document.getElementById('btn-lock-app');
-    if (lockBtn) {
-      lockBtn.addEventListener('click', () => {
-        document.body.replaceChildren();
-        location.replace('./');
-
       });
     }
 
@@ -148,11 +139,16 @@
 
       const BASE_PREF_ALBUMS = PAYLOAD.prefAlbums || {};
       const manual = device === null;
-      const vault = await PhotoVault.open(pass, buildInitialPhotos(), ALL_PREFECTURES,device);
+      const vault = await PhotoVault.open(pass, buildInitialPhotos(), ALL_PREFECTURES,device,request);
       if (!sameVersion() || (!manual && !device.current())) {
         vault.close();
         throw Error('版または設定が変わりました。再読み込みしてください。');
       }
+      try{
+        const ok=await vault.begin(request,()=>sameVersion() && (manual || device.current()));
+        if(!ok)alert('ログイン状態を保存できませんでした。今回は開けますが、次回は認証が必要です。');
+      }catch(error){vault.close();throw error}
+      request=null;
       device = null;
       const setup=register && manual ? offerDevice(pass,vault.token,sameVersion) : null;
       pass='';
@@ -170,7 +166,7 @@
           try {
             if(await DeviceUnlock.forget()){
               forget.hidden=true;
-              alert('端末認証の設定を解除しました。次回は合言葉で開いてください。');
+              await BrowserLogin.logout();
             }
           } catch {alert('設定を確認できません。再読み込みしてください。');}
         };
@@ -2198,7 +2194,7 @@
           if (!auto) alert('未登録の共有はありません。');
           return;
         }
-        if (auto && document.documentElement.dataset.entry!=='share') {
+        if (auto && !sharedLaunch) {
           showToast('未登録の共有があります。データ管理メニューから開けます。');
           return;
         }
@@ -2335,11 +2331,16 @@
       populatePrefSelect();
       populateYearFilter();
       renderAll();
+      try{
+        await vault.verify(true);
+        if(!sameVersion())throw Error();
+      }catch{vault.close();throw Error('状態が変わりました。再読み込みしてください。')}
+      BrowserLogin.bind(vault);
+      byId('opening')?.remove();
+      lockScreen.hidden=true;
       lockScreen.classList.add('hidden');
       document.body.classList.remove('locked');
       initMap();
-      if(window.LocalAlbum)LocalAlbum.setup(()=>state.photos,()=>appBooted && !busy && workerReady() &&
-        document.body.isConnected && !document.body.classList.contains('locked') && byId('local-setup')?.isConnected);
       transact(() => pendingShares(true));
     
   }
@@ -2395,7 +2396,7 @@
     } catch {pass='';alert('端末認証の設定を省略します。合言葉で開けます。');}
     finally {pass='';}
   }
-  // Unlock only on explicit entry.
+  // Restore only an explicitly authorized sign-in.
   async function initUnlockFlow() {
     if (window.lucide) lucide.createIcons();
 
@@ -2417,80 +2418,116 @@
       const res = await fetch('./data.enc.json', { cache: 'no-store' });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       encObj = await res.json();
-      if (!window.PhotoVault || !window.Inbox || !window.PhotoExifGeo ||
+      if (!window.BrowserLogin || !window.PhotoVault || !window.Inbox || !window.PhotoExifGeo ||
           !window.EMBEDDED_JAPAN_GEO || !encObj.ct || !encObj.salt || !encObj.iv)
         throw Error('配信ファイルを確認してください。');
       byId('data-status').textContent = '初期ファイル読込済み';
-      submitBtn.disabled = false;
+      submitBtn.disabled = true;
     } catch (e) {
       errEl.textContent = '暗号化データの読み込みに失敗しました。再読み込みしてください。';
       errEl.classList.remove('hidden');
       submitBtn.disabled = true;
+      byId('opening')?.remove();
+      byId('lock-screen').hidden=false;
+      byId('local-reload').hidden=false;
       return;
     }
 
     const opt=byId('device-opt'),quick=byId('device-unlock'),note=byId('device-note');
-    opt.checked=false;
+    const keep=byId('remember-session');
+    opt.checked=keep.checked=false;
+    keep.onchange=()=>{if(keep.checked)opt.checked=false};
+    opt.onchange=()=>{if(opt.checked)keep.checked=false};
     async function refresh(){
       const ok=await window.DeviceUnlock?.available();
       const bound=window.DeviceUnlock?.active();
       quick.hidden=!(ok && bound);
       byId('device-option').hidden=!ok || bound;
       if (!ok || bound) opt.checked=false;
-      note.textContent=!ok ? 'この環境では端末認証を利用できません。合言葉で開いてください。' :
-        bound ? '設定済みです。解除するには合言葉で開き、データ管理メニューを使います。' :
-        '端末認証は任意です。初回は合言葉で開いてください。';
+      note.textContent=!ok ? '合言葉で開いてください。' :
+        bound ? '登録済みの端末認証も使えます。' : '端末認証の新規登録とログイン継続はどちらか一方を選んでください。';
     }
-    void refresh();
+    let before,source;
+    const fail=message=>{errEl.textContent=message;errEl.classList.remove('hidden')};
+    function manual(message){
+      if(!BrowserLogin.live())return;
+      if(message)fail(message);
+      keep.checked=opt.checked=false;
+      keep.disabled=!navigator.locks || self!==top;
+      if(keep.disabled)byId('keep-label').hidden=true;
+      submitBtn.disabled=quick.disabled=opt.disabled=passInput.disabled=toggleBtn.disabled=false;
+      submitBtn.textContent='日本写真マップを開く';
+      BrowserLogin.show();
+      void refresh();
+    }
     window.addEventListener('storage',()=>{if(!appBooted)void refresh();});
-    form.addEventListener('submit',e=>{e.preventDefault();void enter(false);});
+    form.addEventListener('submit',e=>{e.preventDefault();void enter(false)});
     quick.onclick=()=>enter(true);
-    async function enter(useDevice) {
-      if (submitBtn.disabled || appBooted) return;
+    async function enter(useDevice,resume=false){
+      if((!resume && submitBtn.disabled)||appBooted||!BrowserLogin.live())return;
       errEl.classList.add('hidden');
-      if (!workerReady()) {
-        errEl.textContent = '共有機能の版を確認中です。更新後にもう一度お試しください。';
-        errEl.classList.remove('hidden');
+      if(!workerReady()){
+        manual('版を確認中です。オンラインで再読み込みしてください。');
         return;
       }
       const controller=sw?.controller;
-      const sameVersion=()=>workerReady() && sw?.controller===controller;
-      const register=!useDevice && opt.checked && !byId('device-option').hidden;
-      let pass=useDevice?'':passInput.value;
-      if (!useDevice && !pass) return;
+      const sameVersion=()=>BrowserLogin.live() && workerReady() && sw?.controller===controller;
+      const remember=!resume && keep.checked && !keep.disabled;
+      const register=!resume && !remember && !useDevice && opt.checked && !byId('device-option').hidden;
+      let pass=resume||useDevice?'':passInput.value;
+      if(!resume&&!useDevice&&!pass)return;
       passInput.value='';
       passInput.type='password';
-      submitBtn.disabled=quick.disabled=opt.disabled=passInput.disabled=toggleBtn.disabled=true;
-      submitBtn.textContent=useDevice?'端末認証中…':'解除中…';
+      submitBtn.disabled=quick.disabled=opt.disabled=keep.disabled=passInput.disabled=toggleBtn.disabled=true;
+      submitBtn.textContent=useDevice?'端末認証中…':'開いています…';
       let opened=false;
-      try {
+      try{
         let device=null;
         if(useDevice){
           const auth=await DeviceUnlock.unlock();
           pass=auth.pass;auth.pass='';
           device={token:auth.token,current:()=>sameVersion() && auth.current()};
+        }else if(resume){
+          device={token:before.token,current:sameVersion};
         }
-        const payload=await decryptPayload(encObj,pass);
+        const payload=await decryptPayload(encObj,resume?before.key:pass);
         opened=true;
         if(!sameVersion())throw Error('共有機能の版が変わりました。再読み込みしてください。');
-        const opening=bootApp(payload,pass,device,register,sameVersion);
+        const request={before,source,remember,resume};
+        const opening=bootApp(payload,pass,device,register,sameVersion,request);
         pass='';
         await opening;
-      } catch(err) {
-        errEl.textContent=appBooted?'表示に失敗しました。再読み込みしてください。':
+        before=null;
+      }catch(err){
+        if(!BrowserLogin.live())return;
+        if(appBooted){byId('local-reload').hidden=false;fail('表示を完了できませんでした。再読み込みしてください。');BrowserLogin.show();return;}
+        const message=resume?'ログインを再開できません。もう一度認証してください。':
           useDevice?'端末認証で開けませんでした。再試行するか合言葉で開いてください。':
           !opened?'合言葉または初期データを確認してください。':
           '記録を開けませんでした。 '+(err.message||'端末の保存設定を確認してください。');
-        errEl.classList.remove('hidden');
-        if(!appBooted) {
-          submitBtn.disabled=quick.disabled=opt.disabled=passInput.disabled=toggleBtn.disabled=false;
-          submitBtn.textContent='ロックを解除して開く';
-          void refresh();
-        }
-      } finally {pass='';}
+        try{before=await PhotoVault.inspect();before.key=null}
+        catch{manual('保存領域を確認できません。画面を再読み込みしてください。');submitBtn.disabled=quick.disabled=true;return}
+        manual(message);
+      }finally{pass=''}
+    }
+    try{
+      const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(encObj)));
+      source=Array.from(new Uint8Array(digest)).join('.');
+      before=await PhotoVault.inspect();
+      if(sw?.controller && !workerReady()){
+        for(let i=0;i<50&&!workerReady()&&byId('local-reload').hidden;i++)await new Promise(r=>setTimeout(r,100));
+      }
+      if(before.key && before.source===source && navigator.locks && self===top){
+        await enter(false,true);
+      }else{
+        before.key=null;
+        manual(before.stored?'ログイン状態を確認できません。再認証してください。':'');
+      }
+    }catch{
+      fail('保存領域を確認できません。サイトデータは消さずに、このページを再読み込みしてください。');
+      byId('local-reload').hidden=false;
+      BrowserLogin.show();
     }
   }
-
-
   initUnlockFlow();
 })();
