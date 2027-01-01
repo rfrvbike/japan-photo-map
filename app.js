@@ -1,4 +1,4 @@
-// JPM11a
+// JPM12a
 (function () {
   const byId = id => document.getElementById(id);
   let deferredInstallPrompt = null;
@@ -928,6 +928,9 @@
             </div>
 
             <p class="record-counts" data-record-counts>${recordCounts(visiblePhotos)}</p>
+            ${state.photos.some(p=>canLink(p,st.pref))?`
+              <div class="pv-tools"><button type="button" data-link-setup>地名に写真をつなぐ</button></div>
+              <p class="text-xs text-slate-600 mt-2">初回は写真をまとめて選択。つないだ地名から、絞り込みに関係なく${escapeHtml(st.pref)}内の保存写真をスワイプできます。リンクだけの地名は原本を開きます。</p>`:''}
             <div class="pv-tools">
               ${savedCount ? '<button type="button" data-gallery-play>写真を見る（'+savedCount+'枚）</button>':''}
               <button type="button" data-gallery-import>写真をまとめて選ぶ</button>
@@ -1050,7 +1053,7 @@
           p.thumb ? 'type="button" data-preview-photo="'+id+'" data-preview-scope="'+(showPrefBadge?'unknown':'pref')+'"' :
           'type="button" data-attach-photo="'+id+'"';
         const label=direct ? (url.hostname==='photos.google.com'?'Googleフォトで開く ↗':'外部リンクを開く ↗') :
-          p.thumb ? '写真を見る' : '写真を選ぶ';
+          p.thumb ? (showPrefBadge?'写真を見る':'写真を見る ・ 同じ都道府県の保存分') : '写真を選ぶ';
         return `
           <div class="record-row flex items-center gap-2.5 px-3 py-2.5 hover:bg-slate-50/90 transition group">
             <${direct?'a':'button'} ${action} class="flex items-center gap-2.5 flex-1 min-w-0 text-left">
@@ -1413,6 +1416,11 @@
       const viewer=byId('preview-modal');
       let gesture=null;
       const pictures=list=>list.filter(p=>p.thumb);
+      function openFromPlace(target){
+        const list=state.photos.filter(p=>p.pref===target.pref && p.thumb)
+          .sort((a,b)=>((b.date||'')+(b.timeStr||'')).localeCompare((a.date||'')+(a.timeStr||'')));
+        openAlbumViewer(list,list.findIndex(p=>p.id===target.id));
+      }
       function openAlbumViewer(list,startIndex=0) {
         const selected=list[startIndex];
         if(!selected?.thumb)return;
@@ -1436,7 +1444,7 @@
         gesture=null;
         const place=[...new Set([p.pref,p.city].filter(Boolean))].join(' ・ ') || '撮影場所不明';
         const spot=p.spot && ![p.pref,p.city].includes(p.spot) && !/\.(jpe?g|png|webp|heic|avif)$/i.test(p.spot)?p.spot:'';
-        const day=(p.timeStr?'':'記録日 ')+formatJpDate(p.date)+(p.timeStr?'  '+p.timeStr:'');
+        const day=(p.timeStr?'':'記録日 ')+(p.date?formatJpDate(p.date):'日付不明')+'  '+(p.timeStr||'時刻不明');
         byId('preview-title').textContent=place;
         const meta=byId('preview-meta'),detail=document.createElement('span');
         detail.className='pv-detail';
@@ -1829,6 +1837,13 @@
           if(list.length)openAlbumViewer(list);
           return;
         }
+        if(e.target.closest('[data-link-setup]')){
+          const pref=state.selectedPref;
+          if(!state.photos.some(p=>canLink(p,pref)))return;
+          openBatchImportModal({gallery:pref,linkOnly:true,title:pref+'の地名に写真をつなぐ',
+            subtitle:'同じ県の写真をまとめて選び、訪問記録を確認してください。画像はこのブラウザに縮小して保存します。元の写真・リンクはそのままです。'});
+          return;
+        }
         const attach=e.target.closest('[data-attach-photo]');
         if(attach || e.target.closest('[data-gallery-import]')){
           const current=attach ? state.photos.find(p=>p.id===attach.dataset.attachPhoto) :
@@ -1845,6 +1860,11 @@
         const previewBtn = e.target.closest('[data-preview-photo]');
         if (previewBtn) {
           const scope = previewBtn.dataset.previewScope || 'pref';
+          if(scope==='pref'){
+            const target=state.photos.find(p=>p.id===previewBtn.dataset.previewPhoto);
+            if(target?.thumb)openFromPlace(target);
+            return;
+          }
           const list = getCurrentAlbumList(scope);
           const idx = list.findIndex((p) => p.id === previewBtn.dataset.previewPhoto);
           if (idx !== -1) {
@@ -1933,11 +1953,13 @@
       // === Batch Photo EXIF GPS Import & Android Web Share Target ===
       let batchImportItems = [];
       let galleryPref='',focusRecord=null;
+      let linkOnly=false;
+      const canLink=(p,pref)=>!!p && !!p.id && p.pref===pref && !p.thumb && !!individualLink(p);
       function clearApproval(it){
         it.approved=it.accepted=it.prefOK='';
       }
       function recordKey(p){
-        return JSON.stringify([p.id,p.date,p.timeStr,p.pref,p.city,p.spot,p.rawLoc]);
+        return JSON.stringify([p.id,p.date,p.timeStr,p.pref,p.city,p.spot,p.rawLoc,p.url]);
       }
       function draftKey(it){
         return JSON.stringify([it.pref,it.date,it.city,it.spot,it.memo,it.target]);
@@ -1949,7 +1971,7 @@
           const hits=it.checked && it.originalDate && it.timeStr ? state.photos.filter(same) : [];
           const only=hits.length===1 && !hits[0].thumb &&
             chosen.filter(o=>o.originalDate===it.originalDate && o.timeStr===it.timeStr).length===1;
-          const hint=only && (!it.gpsPref || hits[0].pref===it.gpsPref) ? hits[0].id : '';
+          const hint=only && (!linkOnly || canLink(hits[0],galleryPref)) && (!it.gpsPref || hits[0].pref===it.gpsPref) ? hits[0].id : '';
           if(hint!==it.suggested)clearApproval(it);
           it.suggested=hint;
         }
@@ -1958,7 +1980,7 @@
         (it.originalDate && it.originalDate!==p.date) || (it.timeStr && it.timeStr!==p.timeStr));
       const locationLabel=p=>[p.pref,p.city,p.spot||p.rawLoc,p.date,p.timeStr].filter(Boolean).join(' ');
       function matchOptions(it,idx){
-        const choices=state.photos.filter(p=>!p.thumb);
+        const choices=state.photos.filter(p=>linkOnly?canLink(p,galleryPref):!p.thumb);
         const picked=choices.find(p=>p.id===it.target);
         const suggestion=choices.find(p=>p.id===it.suggested);
         const rank=p=>p===suggestion?0:p.id===focusRecord?1:p.pref===it.pref?2:3;
@@ -1970,10 +1992,11 @@
         return `<div class="text-xs font-medium text-indigo-700" style="overflow-wrap:anywhere">
           <p>写真　${escapeHtml(it.originalDate?it.originalDate+' '+(it.timeStr||'時刻不明'):'撮影日時不明')} ／ GPS　${escapeHtml(it.gpsPref||'県不明')}</p>
           ${suggestion?`<p data-suggestion="${idx}">候補（${it.gpsPref?'日時と県が一致':'日時のみ一致・県は未確認'}） ${escapeHtml(locationLabel(suggestion))}</p>`:''}
-          ${choices.length?`<select aria-label="写真の保存先" data-match="${idx}" class="border rounded-lg p-2 my-1 w-full min-w-0 bg-white"><option value="">新しい写真として追加</option>${choices.map(option).join('')}</select>`:''}
+          ${choices.length?`<select aria-label="写真の保存先" data-match="${idx}" class="border rounded-lg p-2 my-1 w-full min-w-0 bg-white"><option value="">${linkOnly?'訪問記録を選択（未選択は保存しません）':'新しい写真として追加'}</option>${choices.map(option).join('')}</select>`:''}
           ${picked?`<p>保存先　${escapeHtml(locationLabel(picked))}</p>
             ${warn?'<div class="text-red-700">写真と記録の日時または県が異なります。'+box('accept-diff',it.accepted,'相違を了承し、記録の情報を使う')+'</div>':''}
             ${box('confirm-match',it.approved,'この記録に画像だけを追加する')}`:
+            linkOnly?'<p>候補がない場合も、上の一覧から手動で選べます。</p>':
             `<p>${it.dateEdited?'指定した記録日':it.originalDate?'撮影日を使用':it.fileDate?'記録日はファイル更新日（変更可）':'記録日は取込日（変更可）'}</p>
              ${!ALL_PREFECTURES.includes(it.pref)?'都道府県を選んでください。':!it.gpsPref || it.pref!==it.gpsPref?box('confirm-pref',it.prefOK,(it.gpsPref?'GPSと異なる県':'仮選択')+'「'+escapeHtml(it.pref)+'」で登録する'):''}`}
           </div>`;
@@ -1984,9 +2007,32 @@
         return batchImportItems.filter(it=>it.checked && !it.target && !it.gpsPref &&
           it.pref===galleryPref && it.prefOK!==draftKey(it));
       }
+      function availablePairs(){
+        return batchImportItems.filter(it=>it.checked && !it.target && !it.manual && it.suggested &&
+          !batchImportItems.some(other=>other.target===it.suggested));
+      }
+      byId('link-apply').onclick=()=>{
+        if(!linkOnly || batchPending)return;
+        suggestRecords();
+        const pairs=availablePairs().map(it=>[it,state.photos.find(p=>p.id===it.suggested)]);
+        if(!pairs.length)return;
+        const details=pairs.map(([it,p])=>it.fileName+' → '+locationLabel(p)+(it.gpsPref?'':'（県未確認）'));
+        if(!confirm('撮影日時が一致した候補です。写真と場所が合っていますか？\n'+details.join('\n')))return;
+        for(const [it,p] of pairs){
+          it.target=p.id;
+          it.approved=recordKey(p);
+        }
+        renderBatchImportList();
+      };
       function updateBulk(){
+        const apply=byId('link-apply');
+        const total=linkOnly?availablePairs().length:0;
+        apply.hidden=!total;
+        apply.disabled=batchPending;
+        apply.textContent='日時が一致した '+total+'枚をまとめて確認';
+
         const b=byId('gallery-apply');
-        const count=galleryPref?bulkTargets().length:0;
+        const count=galleryPref && !linkOnly?bulkTargets().length:0;
         b.hidden=!count;
         b.disabled=batchPending;
         b.textContent='新規の仮選択 '+count+'枚に「'+galleryPref+'」を適用';
@@ -2000,6 +2046,17 @@
         renderBatchImportList();
       };
       async function saveGallery(chosen,next){
+        const linking=linkOnly;
+        const skipped=batchImportItems.length-chosen.length;
+        if(linking){
+          const used=new Set();
+          for(const it of chosen){
+            const hits=next.photos.filter(p=>p.id===it.target);
+            if(hits.length!==1 || !canLink(hits[0],galleryPref) || used.has(it.target))
+              throw Error('同じ記録には1枚だけつなげます。空いている訪問記録を選んでください。');
+            used.add(it.target);
+          }
+        }
         if(chosen.reduce((size,it)=>size+it.thumb.length,0)>20000000)
           throw Error('選んだ画像の容量が大きいため、枚数を減らして分けて保存してください。');
         const ids=[],seen=new Set(next.photos.filter(p=>p.thumb).map(p=>p.thumb));
@@ -2032,7 +2089,7 @@
           }
         }
         const pairs=chosen.filter(i=>i.target).length;
-        const message=['既存の記録に画像を追加 '+pairs+'枚、新規 '+(chosen.length-pairs)+'枚。',
+        const message=[linking?'未選択・対象外 '+skipped+'枚は保存しません。':'','既存の記録に画像を追加 '+pairs+'枚、新規 '+(chosen.length-pairs)+'枚。',
           duplicates?'同じ画像の可能性がある写真が'+duplicates+'枚あります。':'',
           '保存先と撮影地を確認しましたか？'].filter(Boolean).join('\n');
         if(!confirm(message))return;
@@ -2044,7 +2101,8 @@
         if(complete){
           const saved=ids.map(id=>state.photos.find(p=>p.id===id)).filter(Boolean)
             .sort((a,b)=>(b.date+(b.timeStr||'')).localeCompare(a.date+(a.timeStr||'')));
-          openAlbumViewer(saved);
+          if(linking)openFromPlace(saved[0]);
+          else openAlbumViewer(saved);
         }
       }
 
@@ -2054,6 +2112,7 @@
         batchPending = false;
         batchShare = options.share || null;
         galleryPref=options.gallery||'';
+        linkOnly=!!(galleryPref && options.linkOnly && !batchShare);
         focusRecord=options.focusId||null;
         byId('batch-import-save').textContent=galleryPref?'保存して見る':'ボックスにまとめて追加';
         byId('batch-import-status').classList.add('hidden');
@@ -2076,7 +2135,7 @@
         batchPending = false;
         batchImportItems = [];
         batchShare = null;
-        galleryPref='';focusRecord=null;
+        galleryPref='';focusRecord=null;linkOnly=false;
         byId('batch-import-list').replaceChildren();
         byId('batch-import-modal').classList.add('hidden');
       }
@@ -2093,6 +2152,11 @@
           ? `${selectedCount} / ${batchImportItems.length}枚を選択中`
           : '写真が選択されていません';
 
+        if(linkOnly && batchImportItems.length){
+          const n=batchImportItems.filter(it=>it.checked && it.target).length;
+          summaryEl.textContent='割当済み '+n+'枚 ・ 保存しない写真 '+(batchImportItems.length-n)+'枚';
+          saveBtn.disabled=batchPending || !n;
+        }
         if (batchImportItems.length === 0) {
           listEl.innerHTML = '';
           return;
@@ -2118,13 +2182,13 @@
                 </span>
               </div>
               ${galleryPref?matchOptions(it,idx):''}
-              <div ${it.target?'hidden':''} class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div ${(linkOnly||it.target)?'hidden':''} class="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <select data-batch-pref="${idx}" class="px-2 py-1 text-xs border border-slate-200 rounded-lg bg-white">${prefOptionsHtml(it.pref)}</select>
                 <input type="date" data-batch-date="${idx}" value="${escapeHtml(it.date)}" class="px-2 py-1 text-xs border border-slate-200 rounded-lg bg-white" />
                 <input type="text" data-batch-city="${idx}" value="${escapeHtml(it.city)}" placeholder="市区町村" class="px-2 py-1 text-xs border border-slate-200 rounded-lg bg-white" />
                 <input type="text" data-batch-spot="${idx}" value="${escapeHtml(it.spot)}" placeholder="スポット名" class="px-2 py-1 text-xs border border-slate-200 rounded-lg bg-white" />
               </div>
-              <input ${it.target?'hidden':''} type="text" data-batch-memo="${idx}" value="${escapeHtml(it.memo)}" placeholder="メモ・GoogleフォトURL（任意）" class="w-full px-2.5 py-1 text-xs border border-slate-200 rounded-lg bg-white" />
+              <input ${(linkOnly||it.target)?'hidden':''} type="text" data-batch-memo="${idx}" value="${escapeHtml(it.memo)}" placeholder="メモ・GoogleフォトURL（任意）" class="w-full px-2.5 py-1 text-xs border border-slate-200 rounded-lg bg-white" />
             </div>
           </div>
         `).join('');
@@ -2157,7 +2221,7 @@
               if(galleryPref && thumb.length>480000)thumb=await resizeImageToDataUrl(file,960,.74);
               if (!thumb.startsWith('data:image/')) throw Error();
             } catch {
-              if (token === batchToken) statusEl.textContent = '画像を読み込めませんでした。今回の選択分は登録せず、共有データも残しました。JPEGなどでお試しください。';
+              if (token === batchToken) statusEl.textContent = (linkOnly?file.name+' の':'')+'画像を読み込めませんでした。今回の選択分は登録せず、共有データも残しました。JPEGなどでお試しください。';
               return;
             }
             if (token !== batchToken) return;
@@ -2205,7 +2269,10 @@
             ? `📍 ${parsedList.length}枚中 ${gpsCount}枚の撮影都道府県をGPSから自動判定しました！（内容を確認して「まとめて追加」を押してください）`
             : `${parsedList.length}枚を読み込みました。GPS情報がない写真は都道府県を選んで追加できます。`;
 
-          if(galleryPref)statusEl.textContent='写真ごとに保存先を選んでください。新規の仮選択はまとめて確定できます。';
+          if(linkOnly){
+            for(const it of batchImportItems)clearApproval(it);
+            statusEl.textContent='撮影日時が一致する候補を確認するか、写真ごとに訪問記録を選んでください。追加で写真を選ぶと再確認が必要です。';
+          }else if(galleryPref)statusEl.textContent='写真ごとに保存先を選んでください。新規の仮選択はまとめて確定できます。';
         } catch {
           if (token === batchToken) statusEl.textContent = '解析に失敗しました。もう一度選択してください。';
         } finally {
@@ -2265,7 +2332,7 @@
           }
           clearApproval(it);
           if(d.batchCheck!==undefined)it.checked=el.checked;
-          if(d.match!==undefined)it.target=el.value;
+          if(d.match!==undefined){it.target=el.value;it.manual=true;}
           if(d.batchPref!==undefined)it.pref=el.value;
           if(d.batchDate!==undefined){it.date=el.value;it.dateEdited=true;}
           suggestRecords();
@@ -2279,7 +2346,7 @@
       });
 
       byId('batch-import-save').onclick = () => transact(async () => {
-        const chosen = batchImportItems.filter(it => it.checked);
+        const chosen = batchImportItems.filter(it => it.checked && (!linkOnly || it.target));
         if (!chosen.length || batchPending) return;
         if (batchShare && chosen.length !== batchImportItems.length) {
           throw Error('共有分は全件を登録してください。キャンセルすると共有一覧に残ります。');

@@ -15,9 +15,9 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
-  <link rel="stylesheet" href="./styles.css?v=JPM11a" />
-  <script src="./charts.js?v=JPM11a"></script>
-  <script src="./icons.js?v=JPM11a"></script>
+  <link rel="stylesheet" href="./styles.css?v=JPM12a" />
+  <script src="./charts.js?v=JPM12a"></script>
+  <script src="./icons.js?v=JPM12a"></script>
   <style>
     :root {
       font-family: 'Inter', 'Noto Sans JP', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -124,7 +124,7 @@
   }
   </style>
 </head>
-<body data-version="JPM11a" class="locked min-h-screen flex flex-col bg-slate-50 text-slate-900">
+<body data-version="JPM12a" class="locked min-h-screen flex flex-col bg-slate-50 text-slate-900">
   <!-- Compact Single-Row Sticky Top Navigation -->
   <header class="bg-white/95 backdrop-blur-sm border-b border-slate-200 sticky top-0 z-30">
     <div class="max-w-7xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2 sm:gap-4">
@@ -487,6 +487,7 @@
         </label>
 
         <div id="batch-import-status" class="hidden text-xs font-medium text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-xl px-3.5 py-2.5 flex items-center gap-2"></div>
+        <button id="link-apply" type="button" hidden class="rounded-xl bg-indigo-100 text-indigo-800 w-full text-sm p-3"></button>
         <button id="gallery-apply" type="button" hidden data-apply-pref class="rounded-xl bg-indigo-100 text-indigo-800 w-full text-sm p-3"></button>
         <div id="batch-import-list" class="space-y-2.5"></div>
       </div>
@@ -584,7 +585,7 @@
         </label>
         <p id="device-note" class="text-xs text-slate-600" aria-live="polite">端末認証の対応状況を確認中です。</p>
         <details class="text-xs leading-relaxed text-slate-500">
-          <summary>保存と復旧について ・ JPM11a</summary>
+          <summary>保存と復旧について ・ JPM12a</summary>
           <p>合言葉は復旧用に別途保管してください。サイトデータを消さないでください。ログアウトは右上のメニューから行えます。旧版で作った暗号化されていない閲覧用コピーや未登録の一時ファイルは削除せず端末に残します。</p>
           <p><span id="data-status">初期ファイル読込中</span>・<span id="worker-version" aria-live="polite">更新を確認中</span></p>
         </details>
@@ -607,14 +608,14 @@
     <button id="device-skip" type="button" class="w-full py-2 mt-2 text-sm">設定せずに開く</button>
   </dialog>
   <script src="./japan-geo.js"></script>
-  <script src="./local.js?v=JPM11a"></script>
-  <script src="./exif-gps.js?v=JPM11a"></script>
-  <script src="./vault.js?v=JPM11a"></script>
-  <script src="./inbox.js?v=JPM11a"></script>
-  <script src="./device.js?v=JPM11a"></script>
+  <script src="./local.js?v=JPM12a"></script>
+  <script src="./exif-gps.js?v=JPM12a"></script>
+  <script src="./vault.js?v=JPM12a"></script>
+  <script src="./inbox.js?v=JPM12a"></script>
+  <script src="./device.js?v=JPM12a"></script>
   <button type="button" id="update-action" hidden style="position:fixed;bottom:85px;right:16px;z-index:101;background:#4338ca;color:white;border-radius:14px;padding:12px 18px">準備済みの版を開く</button>
   <div id="update-notice" role="status" hidden style="position:fixed;top:8px;left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;padding:9px 14px;background:#172554;color:white;border-radius:12px;font:13px/1.5 sans-serif;z-index:102;pointer-events:none"></div>
-  <script src="./app.js?v=JPM11a"></script>
+  <script src="./app.js?v=JPM12a"></script>
 </body>
 </html>
 
