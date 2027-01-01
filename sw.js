@@ -1,10 +1,10 @@
 'use strict';
-importScripts('./inbox.js?v=JPM9a');
-const BUILD = 'JPM9a';
+importScripts('./inbox.js?v=JPM10a');
+const BUILD = 'JPM10a';
 const SHELL = 'japan-photo-map-shell-' + BUILD;
 const here = path => new URL(path, self.location.href).href;
 const scripts = ['local.js','charts.js','icons.js','exif-gps.js', 'vault.js', 'inbox.js', 'device.js', 'app.js'].map(s => './' + s + '?v=' + BUILD);
-const local = ['./styles.css?v=JPM9a', './manage.html', './index.html', './manifest.json', './japan-geo.js', ...scripts,
+const local = ['./styles.css?v=JPM10a', './manage.html', './index.html', './manifest.json', './japan-geo.js', ...scripts,
   './data.enc.json', './icons/icon-192.png', './icons/icon-512.png'];
 const members = new Set(local.map(here));
 

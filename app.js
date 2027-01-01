@@ -1,4 +1,4 @@
-// JPM9a
+// JPM10a
 (function () {
   const byId = id => document.getElementById(id);
   let deferredInstallPrompt = null;
@@ -24,10 +24,10 @@
       clearTimeout(timeout);
       ch.port1.close();
       if (sw.controller !== target) return;
-      if (e.data === 'JPM9a') {
+      if (e.data === 'JPM10a') {
         verified = target;
         byId('local-reload').hidden=true;
-        swStatus.textContent = '共有機能 JPM9a 確認済み';
+        swStatus.textContent = '共有機能 JPM10a 確認済み';
       } else {
         byId('local-reload').hidden=false;
         swStatus.textContent='版が異なります。再読み込みしてください。';
@@ -780,6 +780,8 @@
         const listEl = document.getElementById('box-photos-list');
         const prefAlbum = PREF_ALBUMS[st.pref];
         const albumTotal = st.albumCount;
+        const visiblePhotos=getCurrentAlbumList('pref');
+        const savedCount=pictures(visiblePhotos).length;
 
         headerEl.innerHTML = `
           <div class="space-y-3">
@@ -791,7 +793,7 @@
                   ${st.isRepeat ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-orange-100 text-orange-700 text-[11px] font-bold"><i data-lucide="repeat" class="w-3 h-3"></i>${st.visitCount}回訪問</span>` : (st.visitCount === 1 ? `<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px] font-semibold">1回訪問</span>` : '')}
                 </div>
                 <p class="text-xs text-slate-500 mt-1">
-                  ${albumTotal > 0 ? `Googleフォト全<strong class="text-slate-700 mx-0.5">${albumTotal}</strong>枚 ・ ` : ''}記録スポット <strong class="text-slate-700">${st.photos.length}</strong>件${st.dates.length ? ` ・ 最新 ${escapeHtml(formatShortDate(st.dates[0]))}` : ''}
+                  ${albumTotal > 0 ? `県アルバム登録枚数 <strong class="text-slate-700 mx-0.5">${albumTotal}</strong>枚 ・ ` : ''}記録スポット <strong class="text-slate-700">${st.photos.length}</strong>件${st.dates.length ? ` ・ 最新 ${escapeHtml(formatShortDate(st.dates[0]))}` : ''}
                 </p>
               </div>
               <div class="flex items-center gap-1.5 shrink-0">
@@ -806,8 +808,9 @@
               </div>
             </div>
 
+            <p class="record-counts" data-record-counts>${recordCounts(visiblePhotos)}</p>
             <div class="pv-tools">
-              ${pictures(getCurrentAlbumList('pref')).length ? '<button type="button" data-gallery-play>写真を見る（'+pictures(getCurrentAlbumList('pref')).length+'枚）</button>':'<span class="text-xs text-slate-600">保存写真 0枚</span>'}
+              ${savedCount ? '<button type="button" data-gallery-play>写真を見る（'+savedCount+'枚）</button>':''}
               <button type="button" data-gallery-import>写真をまとめて選ぶ</button>
             </div>
             ${prefAlbum ? `
@@ -869,14 +872,6 @@
         }
 
         // Photo / Spot Rows
-        let visiblePhotos = st.photos;
-        if (state.selectedDateFilter) {
-          visiblePhotos = visiblePhotos.filter((p) => p.date === state.selectedDateFilter);
-        }
-        if (state.selectedCityFilter) {
-          visiblePhotos = visiblePhotos.filter((p) => (p.city || p.spot || 'その他') === state.selectedCityFilter);
-        }
-
         if (visiblePhotos.length === 0) {
           listEl.innerHTML = `
             <div class="py-10 text-center space-y-2">
@@ -914,11 +909,32 @@
         }).join('');
       }
 
-      // Clean, compact spot row — separates viewing individual photo vs prefecture album!
+      function individualLink(p) {
+        if(!/^https:\/\//i.test(p.url) || /[\s\\\x00-\x1f]/.test(p.url))return null;
+        try {
+          const url=new URL(p.url);
+          if(url.protocol==='https:' && !url.username && !url.password && url.hostname)return url;
+        } catch {}
+        return null;
+      }
+      function recordCounts(list){
+        const saved=pictures(list).length;
+        const linked=list.filter(p=>!p.thumb && individualLink(p)).length;
+        return '表示中　保存写真 '+saved+'枚 ・ リンクのみ '+linked+'件 ・ 写真未登録 '+(list.length-saved-linked)+'件';
+      }
       function renderPhotoRow(p, showPrefBadge = false) {
+        const id=escapeHtml(p.id), url=individualLink(p);
+        const link=url ? 'href="'+escapeHtml(url.href)+'"' : '';
+        const direct=!p.thumb && !!link;
+        const outside='target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"';
+        const action=direct ? 'data-original-photo="'+id+'" '+link+' '+outside :
+          p.thumb ? 'type="button" data-preview-photo="'+id+'" data-preview-scope="'+(showPrefBadge?'unknown':'pref')+'"' :
+          'type="button" data-attach-photo="'+id+'"';
+        const label=direct ? (url.hostname==='photos.google.com'?'Googleフォトで開く ↗':'外部リンクを開く ↗') :
+          p.thumb ? '写真を見る' : '写真を選ぶ';
         return `
-          <div class="flex items-center gap-2.5 px-3 py-2.5 hover:bg-slate-50/90 transition group">
-            <button type="button" data-preview-photo="${escapeHtml(p.id)}" data-preview-scope="${showPrefBadge ? 'unknown' : 'pref'}" class="flex items-center gap-2.5 flex-1 min-w-0 text-left focus:outline-none">
+          <div class="record-row flex items-center gap-2.5 px-3 py-2.5 hover:bg-slate-50/90 transition group">
+            <${direct?'a':'button'} ${action} class="flex items-center gap-2.5 flex-1 min-w-0 text-left">
               ${p.thumb
                 ? `<img src="${escapeHtml(p.thumb)}" alt="${escapeHtml(p.spot)}" class="w-10 h-10 rounded-lg object-cover shrink-0 border border-slate-200" />`
                 : `<div class="w-9 h-9 rounded-lg bg-indigo-50 text-indigo-600 group-hover:bg-indigo-600 group-hover:text-white flex items-center justify-center shrink-0 transition">
@@ -934,12 +950,14 @@
                   ${escapeHtml(p.city || p.pref)}${p.timeStr ? ' ・ ' + escapeHtml(p.timeStr) : ''}${showPrefBadge && p.date ? ' ・ ' + escapeHtml(formatShortDate(p.date)) : ''}
                 </p>
                 ${p.memo ? `<p class="text-[11px] text-slate-600 truncate mt-0.5">📝 ${escapeHtml(p.memo)}</p>` : ''}
+                <span class="record-action">${label}</span>
               </div>
-            </button>
+            </${direct?'a':'button'}>
 
-            <div class="flex items-center gap-0.5 shrink-0">
-              ${p.url ? `
-                <a ${linkAttribute(p.url)} target="_blank" rel="noopener noreferrer" class="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-50 transition" title="この写真をGoogleフォトで開く" aria-label="この写真をGoogleフォトで開く">
+            <div class="record-options flex items-center gap-0.5 shrink-0">
+              ${direct ? `<button type="button" class="record-attach" data-attach-photo="${id}" aria-label="この記録に写真をひもづける">ひもづけ</button>` : ''}
+              ${link && p.thumb ? `
+                <a ${link} ${outside} class="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-50 transition" title="元の写真を開く" aria-label="元の写真を開く">
                   <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
                 </a>
               ` : ''}
@@ -1069,8 +1087,9 @@
 
         document.getElementById('unknown-memo-count').textContent = `${unknownPhotos.length}件`;
         const container = document.getElementById('unknown-list');
+        const summary='<p class="record-counts col-span-full" data-record-counts>'+recordCounts(unknownPhotos)+'</p>';
         if (unknownPhotos.length === 0) {
-          container.innerHTML = `
+          container.innerHTML = summary+`
             <div class="col-span-full bg-white rounded-2xl border border-dashed border-slate-200 p-8 text-center space-y-1.5">
               <p class="text-sm font-semibold text-slate-700">条件に一致する場所不明メモはありません</p>
               <p class="text-xs text-slate-500">場所が分からない写真が見つかったら「場所不明を追加」から一時保管できます。</p>
@@ -1078,7 +1097,7 @@
           `;
           return;
         }
-        container.innerHTML = unknownPhotos.map((p) => `
+        container.innerHTML = summary+unknownPhotos.map((p) => `
           <div class="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
             ${renderPhotoRow(p, true)}
           </div>
@@ -1273,13 +1292,12 @@
       }
 
       const viewer=byId('preview-modal');
-      let gallerySource=[],gesture=null;
+      let gesture=null;
       const pictures=list=>list.filter(p=>p.thumb);
       function openAlbumViewer(list,startIndex=0) {
         const selected=list[startIndex];
-        if(!selected)return;
-        gallerySource=list;
-        state.viewerList=selected.thumb ? pictures(list) : [selected];
+        if(!selected?.thumb)return;
+        state.viewerList=pictures(list);
         state.viewerIndex=state.viewerList.findIndex(x=>x.id===selected.id);
         if(!viewer.open){
           viewer.classList.remove('hidden');
@@ -1307,7 +1325,7 @@
         meta.replaceChildren(day,detail);
         byId('preview-title').title=place;
         byId('preview-title').scrollLeft=0;
-        byId('preview-counter').textContent=p.thumb?(i+1)+' / '+list.length:'画像なし';
+        byId('preview-counter').textContent=(i+1)+' / '+list.length;
         const caption=byId('preview-caption');
         caption.textContent=[p.rawLoc && !p.city && !spot?p.rawLoc:'',p.memo].filter(Boolean).join(' ・ ');
         caption.hidden=!caption.textContent;
@@ -1317,8 +1335,9 @@
         const ext=byId('preview-external');
         ext.hidden=true;
         ext.removeAttribute('href');
-        if(p.url && linkAttribute(p.url).startsWith('href=')){
-          ext.href=p.url;
+        const original=individualLink(p);
+        if(original){
+          ext.href=original.href;
           ext.hidden=false;
         }
         const body=byId('preview-body');
@@ -1326,12 +1345,13 @@
         body.replaceChildren();
         const strip=byId('preview-filmstrip');
         strip.replaceChildren();
-        if(p.thumb){
+        {
           const img=new Image();
           img.alt=place+' '+spot+' '+day;
           img.draggable=false;
           img.onerror=()=>{
-            if(img.parentNode===body)body.textContent='画像を表示できません。';
+            if(img.parentNode!==body)return;
+            body.textContent='保存写真を読み込めません。'+(ext.hidden?'':'「元の写真」を開くか、')+'「場所を編集」から写真を選び直せます。';
           };
           img.src=p.thumb;
           body.append(img);
@@ -1347,14 +1367,6 @@
             button.append(small);
             strip.append(button);
           }
-        }else{
-          const count=pictures(gallerySource).length;
-          const link=PREF_ALBUMS[p.pref]?.url;
-          body.innerHTML=`<div class="pv-empty"><strong>この記録には画像がありません</strong>
-            <p>端末の写真をまとめて選ぶと、次回からこの画面で左右にスワイプして見られます。</p>
-            <button type="button" data-gallery-import>写真をまとめて選ぶ</button>
-            ${count?'<button type="button" data-gallery-play>保存写真を見る（'+count+'枚）</button>':'<p>表示できる写真 0枚</p>'}
-            ${link?'<a '+linkAttribute(link)+' target="_blank" rel="noopener noreferrer">元のアルバム ↗</a>':''}</div>`;
         }
       }
       function clearViewer(){
@@ -1364,7 +1376,6 @@
         byId('preview-filmstrip').replaceChildren();
         byId('preview-external').removeAttribute('href');
         state.viewerList=[];
-        gallerySource=[];
       }
       function closePreviewModal(){
         if(viewer.open)viewer.close();
@@ -1695,17 +1706,20 @@
         }
 
         if(e.target.closest('[data-gallery-play]')){
-          const list=pictures(viewer.open?gallerySource:getCurrentAlbumList('pref'));
+          const list=pictures(getCurrentAlbumList('pref'));
           if(list.length)openAlbumViewer(list);
           return;
         }
-        if(e.target.closest('[data-gallery-import]')){
-          const current=viewer.open?state.viewerList[state.viewerIndex]:null;
-          const pref=current?.pref || state.selectedPref;
+        const attach=e.target.closest('[data-attach-photo]');
+        if(attach || e.target.closest('[data-gallery-import]')){
+          const current=attach ? state.photos.find(p=>p.id===attach.dataset.attachPhoto) :
+            viewer.open ? state.viewerList[state.viewerIndex] : null;
+          if(attach && (!current || current.thumb))return;
+          const pref=current ? current.pref || '場所不明' : state.selectedPref;
           if(viewer.open)closePreviewModal();
           openBatchImportModal({gallery:pref,focusId:current && !current.thumb ?current.id:null,
-            title:'写真を選んで連続表示',
-            subtitle:(ALL_PREFECTURES.includes(pref)?'GPSで判定できない写真は「'+pref+'」を仮選択します。':'新規写真には都道府県の指定が必要です。')+'保存するのは閲覧用の縮小画像です。'});
+            title:attach?'写真をひもづける':'写真を選んで連続表示',
+            subtitle:(attach?'保存先で「'+locationLabel(current)+'」を選んでください。':'')+(ALL_PREFECTURES.includes(pref)?'GPSで判定できない写真は「'+pref+'」を仮選択します。':'新規写真には都道府県の指定が必要です。')+'保存するのは閲覧用の縮小画像です。'});
           return;
         }
 

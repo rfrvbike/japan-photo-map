@@ -15,9 +15,9 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
-  <link rel="stylesheet" href="./styles.css?v=JPM9a" />
-  <script src="./charts.js?v=JPM9a"></script>
-  <script src="./icons.js?v=JPM9a"></script>
+  <link rel="stylesheet" href="./styles.css?v=JPM10a" />
+  <script src="./charts.js?v=JPM10a"></script>
+  <script src="./icons.js?v=JPM10a"></script>
   <style>
     :root {
       font-family: 'Inter', 'Noto Sans JP', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -103,10 +103,13 @@
   #preview-filmstrip [aria-current=true] {outline:2px solid #a5b4fc;outline-offset:1px;opacity:1}
   #preview-footer-actions {display:flex;justify-content:space-evenly;align-items:center;gap:5px;margin-top:6px;font-size:12px;font-weight:600}
   #preview-footer-actions button,#preview-external {background:transparent;color:#dae2f1;padding:0 4px}
-  #preview-body .pv-empty {text-align:center;max-width:350px;max-height:100%;overflow:auto;padding:12px 24px;font-size:13px;line-height:1.7;color:#c1cbe0}
-  .pv-empty strong {display:block;font-size:18px;color:white;margin-bottom:6px}
-  #preview-body .pv-empty button {background:#5552d9;border-radius:12px;margin-top:14px;padding:0 18px;color:white;font-weight:600}
-  #preview-body .pv-empty a {display:flex;color:#cccfff}
+  .record-counts {font-size:12px;line-height:1.7;color:#475569}
+  .record-action,.record-attach {font-size:12px;font-weight:600;color:#4338ca}
+  .record-action {display:block;margin-top:3px;line-height:1.45}
+  .record-options > * {display:flex;align-items:center;justify-content:center;min-height:44px;min-width:44px}
+  .record-attach {background:#eff1ff;border-radius:12px;padding:0 7px}
+  .record-row :focus-visible {outline:2px solid #4338ca;outline-offset:1px}
+  #batch-import-subtitle {overflow-wrap:anywhere;max-height:15vh;overflow:auto}
   .pv-tools {display:flex;align-items:center;gap:8px;margin:10px 0 0}
   .pv-tools button {min-height:42px;flex:1;font-size:13px;font-weight:700;color:#4238b5;background:#efefff;border-radius:12px;padding:6px}
   .pv-tools button:first-child {background:#443acc;color:white}
@@ -121,7 +124,7 @@
   }
   </style>
 </head>
-<body data-version="JPM9a" class="locked min-h-screen flex flex-col bg-slate-50 text-slate-900">
+<body data-version="JPM10a" class="locked min-h-screen flex flex-col bg-slate-50 text-slate-900">
   <!-- Compact Single-Row Sticky Top Navigation -->
   <header class="bg-white/95 backdrop-blur-sm border-b border-slate-200 sticky top-0 z-30">
     <div class="max-w-7xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2 sm:gap-4">
@@ -581,7 +584,7 @@
         </label>
         <p id="device-note" class="text-xs text-slate-600" aria-live="polite">端末認証の対応状況を確認中です。</p>
         <details class="text-xs leading-relaxed text-slate-500">
-          <summary>保存と復旧について ・ JPM9a</summary>
+          <summary>保存と復旧について ・ JPM10a</summary>
           <p>合言葉は復旧用に別途保管してください。サイトデータを消さないでください。ログアウトは右上のメニューから行えます。旧版で作った暗号化されていない閲覧用コピーや未登録の一時ファイルは削除せず端末に残します。</p>
           <p><span id="data-status">初期ファイル読込中</span>・<span id="worker-version" aria-live="polite">更新を確認中</span></p>
         </details>
@@ -604,12 +607,12 @@
     <button id="device-skip" type="button" class="w-full py-2 mt-2 text-sm">設定せずに開く</button>
   </dialog>
   <script src="./japan-geo.js"></script>
-  <script src="./local.js?v=JPM9a"></script>
-  <script src="./exif-gps.js?v=JPM9a"></script>
-  <script src="./vault.js?v=JPM9a"></script>
-  <script src="./inbox.js?v=JPM9a"></script>
-  <script src="./device.js?v=JPM9a"></script>
-  <script src="./app.js?v=JPM9a"></script>
+  <script src="./local.js?v=JPM10a"></script>
+  <script src="./exif-gps.js?v=JPM10a"></script>
+  <script src="./vault.js?v=JPM10a"></script>
+  <script src="./inbox.js?v=JPM10a"></script>
+  <script src="./device.js?v=JPM10a"></script>
+  <script src="./app.js?v=JPM10a"></script>
 </body>
 </html>
 
