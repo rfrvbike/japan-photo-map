@@ -1,4 +1,4 @@
-// JPM10a
+// JPM11a
 (() => {
   'use strict';
   const DB = 'japan-photo-map-inbox-v1';

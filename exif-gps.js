@@ -1,4 +1,4 @@
-// JPM10a
+// JPM11a
 // Pure-JS EXIF (Date + GPS) parser & offline Japan 47-prefecture polygon resolver
 (function (root) {
   'use strict';

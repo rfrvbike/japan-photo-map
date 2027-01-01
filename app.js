@@ -1,4 +1,4 @@
-// JPM10a
+// JPM11a
 (function () {
   const byId = id => document.getElementById(id);
   let deferredInstallPrompt = null;
@@ -10,39 +10,156 @@
   const sharedLaunch=new URLSearchParams(location.search).get('shared')==='1';
   window.mapReady=true;
   byId('local-reload').onclick=()=>location.reload();
-  function verifyWorker() {
-    if (!sw?.controller) return;
-    const target = sw.controller;
-    const ch = new MessageChannel();
-    swStatus.textContent = '共有機能の版を確認中';
-    const timeout = setTimeout(() => {
-      ch.port1.close();
-      if (sw.controller === target && verified !== target)
-        swStatus.textContent = '旧版を検出。全画面を閉じ、オンラインで開き直してください。';
-    }, 5000);
-    ch.port1.onmessage = e => {
-      clearTimeout(timeout);
-      ch.port1.close();
-      if (sw.controller !== target) return;
-      if (e.data === 'JPM10a') {
-        verified = target;
-        byId('local-reload').hidden=true;
-        swStatus.textContent = '共有機能 JPM10a 確認済み';
-      } else {
-        byId('local-reload').hidden=false;
-        swStatus.textContent='版が異なります。再読み込みしてください。';
-      }
-    };
-    target.postMessage({type:'JPM_VERSION'}, [ch.port2]);
+  const build=document.body.dataset.version;
+  const notice=byId('update-notice');
+  let pending=null, timer=0, checking=false, again=false, moving=false, serial=0;
+  let warm=false, operations=0, activeJobs=()=>false, picker=false;
+  let idleSince=0, probing=false, manualOnly=false;
+  function order(v){
+    const m=typeof v==='string' && /^JPM([1-9][0-9]{0,6})([a-z])$/.exec(v);
+    return m ? Number(m[1])*32+m[2].charCodeAt(0) : 0;
   }
-  if (sw) {
-    sw.addEventListener('controllerchange', verifyWorker);
-    verifyWorker();
-    sw.register('./sw.js', {updateViaCache:'none'}).catch(() => {
-      if (!verified) swStatus.textContent = '共有機能の更新を確認できません。オンラインで開き直してください。';
+  function ask(target){
+    return new Promise(resolve=>{
+      const ch=new MessageChannel();
+      const finish=value=>{clearTimeout(limit);ch.port1.close();resolve(value)};
+      const limit=setTimeout(()=>finish(null),4500);
+      ch.port1.onmessage=e=>finish(e.data);
+      try{target.postMessage({type:'JPM_VERSION'},[ch.port2])}catch{finish(null)}
     });
   }
-
+  function quiet(offlineOK=false){
+    if(!warm || operations || picker || activeJobs() || document.body.inert ||
+       !window.BrowserLogin?.live() || document.hidden || (!offlineOK && !navigator.onLine) ||
+       document.documentElement.style.visibility==='hidden' || document.querySelector('dialog[open]'))return false;
+    if(['photo-modal','batch-import-modal','album-modal','more-menu-dropdown']
+      .some(id=>!byId(id).classList.contains('hidden')))return false;
+    if(byId('search-input').value || document.activeElement?.matches('input,textarea,select,[contenteditable=true]'))return false;
+    if(document.body.classList.contains('locked') &&
+      (byId('unlock-pass').value || byId('remember-session').checked || byId('device-opt').checked))return false;
+    return true;
+  }
+  function resetIdle(){idleSince=0}
+  function cancelUpdate(){
+    clearInterval(timer);timer=0;pending=null;resetIdle();notice.hidden=true;
+    manualOnly=false;byId('update-action').hidden=true;
+  }
+  function say(text){
+    if(notice.textContent!==text)notice.textContent=text;
+    notice.hidden=false;
+  }
+  const updateAction=byId('update-action');
+  updateAction.onclick=async()=>{
+    const job=pending;
+    if(!job || moving || !quiet(true))return;
+    if(await ask(job.worker)!==job.version || pending!==job || sw.controller!==job.worker ||
+       moving || !quiet(true))return;
+    moving=true;
+    location.reload();
+  };
+  async function reconsider(){
+    const job=pending;
+    if(!job || moving || job.worker!==sw.controller)return;
+    updateAction.hidden=!(manualOnly || !navigator.onLine) || !quiet(true);
+    if(manualOnly || !navigator.onLine){
+      resetIdle();
+      say(manualOnly?'自動更新を停止しました。操作を終えて更新してください。':'オフラインです。準備済みの版を開くか、再接続をお待ちください。');
+      return;
+    }
+    if(!quiet()){
+      resetIdle();
+      say('新版を準備しました。操作が終わると自動で切り替わります。');
+      return;
+    }
+    say('最新版に切り替えています…');
+    if(!idleSince)idleSince=performance.now();
+    if(probing || performance.now()-idleSince<1200)return;
+    const started=idleSince;
+    probing=true;
+    const reply=await ask(job.worker);
+    probing=false;
+    if(job!==pending || job.worker!==sw.controller || moving)return;
+    if(reply!==job.version){cancelUpdate();return}
+    if(!quiet() || started!==idleSince){resetIdle();return}
+    try{
+      const key='jpm:autoupdate:'+job.version;
+      if(sessionStorage.getItem(key)!==null)throw Error();
+      sessionStorage.setItem(key,'1');
+      if(sessionStorage.getItem(key)!=='1')throw Error();
+      moving=true;
+      location.reload();
+    }catch{
+      moving=false;manualOnly=true;updateAction.hidden=false;
+      say('自動更新を停止しました。保存後に画面を再読み込みしてください。');
+    }
+  }
+  async function verifyWorker(){
+    const target=sw?.controller, seq=++serial;
+    if(pending && pending.worker!==target){cancelUpdate();manualOnly=false}
+    if(!target)return;
+    if(target!==verified)swStatus.textContent='共有機能の版を確認中';
+    const v=await ask(target);
+    if(seq!==serial || sw.controller!==target)return;
+    if(v===build){
+      cancelUpdate();
+      verified=target;
+      byId('local-reload').hidden=true;
+      swStatus.textContent='共有機能 '+build+' 確認済み';
+      return;
+    }
+    if(!v && verified===target)return;
+    verified=null;
+    if(order(build)>0 && order(v)>order(build)){
+      swStatus.textContent='新版を準備しました';
+      if(!pending || pending.version!==v){
+        manualOnly=false;
+        pending={worker:target,version:v};
+        resetIdle();
+        if(!timer)timer=setInterval(reconsider,300);
+      }
+      void reconsider();
+    }else{
+      cancelUpdate();
+      byId('local-reload').hidden=false;
+      swStatus.textContent='版が異なります。再読み込みしてください。';
+    }
+  }
+  let registration;
+  async function checkUpdate(){
+    if(document.hidden || !navigator.onLine || moving)return;
+    if(checking){again=true;return}
+    checking=true;
+    try{
+      if(!registration)registration=await sw.register('./sw.js',{updateViaCache:'none'});
+      else await registration.update();
+    }catch{
+      if(!verified && !pending)swStatus.textContent='共有機能の更新を確認できません。オンラインで開き直してください。';
+    }finally{
+      checking=false;
+      void verifyWorker();
+      if(again){again=false;setTimeout(checkUpdate,500)}
+    }
+  }
+  if(sw){
+    sw.addEventListener('controllerchange',verifyWorker);
+    for(const event of ['input','keydown','pointerdown','pointerup','change','focusin','wheel','scroll','compositionstart','compositionend']){
+      document.addEventListener(event,resetIdle,{capture:true,passive:true});
+    }
+    document.addEventListener('click',e=>{
+      resetIdle();
+      if(e.target.matches?.('input[type=file]'))picker=true;
+    },true);
+    for(const event of ['change','cancel'])document.addEventListener(event,e=>{
+      if(e.target.matches?.('input[type=file]')){picker=false;resetIdle()}
+    },true);
+    addEventListener('offline',resetIdle);
+    addEventListener('online',checkUpdate);
+    addEventListener('pageshow',e=>{if(e.persisted)void checkUpdate()});
+    document.addEventListener('visibilitychange',()=>{resetIdle();if(!document.hidden)void checkUpdate()});
+    setInterval(checkUpdate,5*60*1000);
+    void verifyWorker();
+    void checkUpdate();
+  }
   // Handle Android Chrome "Add to Home Screen" install prompt
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
@@ -164,11 +281,12 @@
         window.addEventListener('storage',sync);
         forget.onclick=async()=>{
           try {
+            operations++;resetIdle();
             if(await DeviceUnlock.forget()){
               forget.hidden=true;
               await BrowserLogin.logout();
             }
-          } catch {alert('設定を確認できません。再読み込みしてください。');}
+          } catch {alert('設定を確認できません。再読み込みしてください。');}finally{operations--;resetIdle()}
         };
       }
       appBooted = true;
@@ -176,15 +294,16 @@
       let busy = false;
       let photoToken = 0, batchToken = 0, photoPending = false, batchPending = false;
       let photoShare = null, batchShare = null;
+      activeJobs=()=>busy || photoPending || batchPending;
 
       // Keep drafts separate from the active view until the transaction completes.
       async function transact(action) {
         if (busy) return;
-        busy = true;
+        busy = true;resetIdle();
         document.body.inert = true;
         try { await action(); }
         catch (err) { alert(err.message || '処理を中止しました。記録をご確認ください。'); }
-        finally { document.body.inert = false; busy = false; }
+        finally { document.body.inert = false; busy = false;resetIdle(); }
       }
 
       async function persist(next, message, onSuccess, share = null) {
@@ -2477,8 +2596,17 @@
     window.addEventListener('storage',()=>{if(!appBooted)void refresh();});
     form.addEventListener('submit',e=>{e.preventDefault();void enter(false)});
     quick.onclick=()=>enter(true);
-    async function enter(useDevice,resume=false){
+    function enter(useDevice,resume=false){
+      const run=()=>enterProtected(useDevice,resume);
+      return navigator.locks ? navigator.locks.request('jpm-release-switch',{mode:'shared'},run) : run();
+    }
+    async function enterProtected(useDevice,resume){
       if((!resume && submitBtn.disabled)||appBooted||!BrowserLogin.live())return;
+      if(pending){
+        if(resume)manual('新版を準備しています。');
+        else fail('新版が届きました。合言葉欄を空にし、チェックを外して入力を終えると自動更新します。');
+        return;
+      }
       errEl.classList.add('hidden');
       if(!workerReady()){
         manual('版を確認中です。オンラインで再読み込みしてください。');
@@ -2490,6 +2618,7 @@
       const register=!resume && !remember && !useDevice && opt.checked && !byId('device-option').hidden;
       let pass=resume||useDevice?'':passInput.value;
       if(!resume&&!useDevice&&!pass)return;
+      operations++;resetIdle();
       passInput.value='';
       passInput.type='password';
       submitBtn.disabled=quick.disabled=opt.disabled=keep.disabled=passInput.disabled=toggleBtn.disabled=true;
@@ -2522,14 +2651,14 @@
         try{before=await PhotoVault.inspect();before.key=null}
         catch{manual('保存領域を確認できません。画面を再読み込みしてください。');submitBtn.disabled=quick.disabled=true;return}
         manual(message);
-      }finally{pass=''}
+      }finally{pass='';operations--;resetIdle()}
     }
     try{
       const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(encObj)));
       source=Array.from(new Uint8Array(digest)).join('.');
       before=await PhotoVault.inspect();
-      if(sw?.controller && !workerReady()){
-        for(let i=0;i<50&&!workerReady()&&byId('local-reload').hidden;i++)await new Promise(r=>setTimeout(r,100));
+      if(sw?.controller && !workerReady() && !pending){
+        for(let i=0;i<50&&!workerReady()&&!pending&&byId('local-reload').hidden;i++)await new Promise(r=>setTimeout(r,100));
       }
       if(before.key && before.source===source && navigator.locks && self===top){
         await enter(false,true);
@@ -2543,5 +2672,5 @@
       BrowserLogin.show();
     }
   }
-  initUnlockFlow();
+  initUnlockFlow().finally(()=>{warm=true;resetIdle()});
 })();
