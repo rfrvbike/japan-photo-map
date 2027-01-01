@@ -54,3 +54,23 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+# 市区町村データの出典と利用条件
+
+「国土数値情報（行政区域データ、2025年1月1日時点）（国土交通省）」を加工して作成。元データに付される原典表示は「測量法に基づく国土地理院長承認（複製）R 6JHf 503」です。
+
+- [国土交通省の出典ページ](https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N03-2025.html)
+- [元データの全国版 ZIP](https://nlftp.mlit.go.jp/ksj/gml/data/N03/N03-2025/N03-20250101_GML.zip)
+- [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.ja)
+- [国土数値情報ダウンロードサイトコンテンツ利用規約](https://nlftp.mlit.go.jp/ksj/other/agreement_01.html)
+- [国土交通省FAQ（出典の記載と同梱）](https://nlftp.mlit.go.jp/ksj/other/faq.html)
+
+出典ページの使用許諾条件は CC BY 4.0 です。加工したデータの再配布時は、出典・ライセンスへのリンクと加工した旨を表示してください。
+
+## 形式と加工
+
+`municipalities.json` は `[[都道府県名, 市区町村名, polygons], ...]` の配列です。市区町村名には、政令指定都市の行政区がある場合のみ都市名に区名を続けています。政令指定都市の区域は各区のポリゴンで表現しています。北海道内の同名自治体「泊村」2件には、それぞれ古宇郡と国後郡を付けています。
+
+`polygons` はポリゴンの配列で、各ポリゴンの最初のリングが外周、後続のリングが穴です。各リングは整数の2要素配列の並びで、最初の点は `[経度×10000, 緯度×10000]` を整数に丸めた絶対座標、後続の点は直前の点との差分です。最後の点は最初の点と同じ位置です。
+
+元データは JGD2011 です。経度・緯度の順序を保持し、形状単位で許容差 0.00082 度（緯度方向で約91 m）を用いて簡略化し、0.0001 度の格子に丸めました。丸めで面積を失う地物は省かれます（原典の124,094面のうち48,515面）。加工後は47都道府県・1,905区域・80,808面を収録します。判定結果には簡略化と元データの暫定境界に由来する誤差があり、隣接域の簡略化後の線の間に隙間や重なりが生じる場合があります。

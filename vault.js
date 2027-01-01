@@ -1,4 +1,4 @@
-// JPM12a
+// JPM13a
 (() => {
   'use strict';
   const fields = ['japan_photo_box_v5','japan_photo_box_albums_v1','japan_photo_map_pass_v1'];
@@ -35,10 +35,23 @@
   function validate(v, prefs) {
     only(v,['photos','customAlbums','receipts']);
     check(Array.isArray(v.photos) && object(v.customAlbums) && Array.isArray(v.receipts));
-    const ids = new Set();
+    const hashes = new Set(), ids = new Set();
+    let frameBytes=0;
     for (const p of v.photos) {
-      only(p,['id','pref','date','city','spot','rawLoc','memo','thumb','timeStr','url']);
-      check(Object.values(p).every(text) && cleanId(p.id) && !ids.has(p.id));
+      only(p,['id','pref','date','city','spot','rawLoc','memo','thumb','timeStr','url','frames']);
+      if ('frames' in p) {
+        check(Array.isArray(p.frames) && p.frames.length<=5000);
+        for (const f of p.frames) {
+          only(f,['date','timeStr','thumb','hash']);
+          check(text(f.hash) && /^[0-9a-f]{64}$/.test(f.hash) && !hashes.has(f.hash));
+          hashes.add(f.hash);
+          check(hashes.size<=5000 && text(f.thumb) && f.thumb.length<=240000 &&
+            (frameBytes+=f.thumb.length)<=40000000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(f.thumb));
+          check(text(f.date) && /^[1-9]\d{3}-\d\d-\d\d$/.test(f.date) && Number.isFinite(Date.parse(f.date)) &&
+            new Date(f.date).toISOString().slice(0,10)===f.date && text(f.timeStr) && (!f.timeStr || /^([01]\d|2[0-3]):[0-5]\d$/.test(f.timeStr)));
+        }
+      }
+      check(Object.entries(p).every(([k,v])=>k==='frames'||text(v)) && cleanId(p.id) && !ids.has(p.id));
       ids.add(p.id);
       check(prefs.has(p.pref) || ['場所不明','海外','不明','海外・不明','海外・場所不明'].includes(p.pref));
       check(/^\d{4}-\d\d-\d\d$/.test(p.date) && !p.date.startsWith('0000') &&

@@ -1,10 +1,10 @@
 'use strict';
-importScripts('./inbox.js?v=JPM12a');
-const BUILD = 'JPM12a';
+importScripts('./inbox.js?v=JPM13a');
+const BUILD = 'JPM13a';
 const SHELL = 'japan-photo-map-shell-' + BUILD;
 const here = path => new URL(path, self.location.href).href;
-const scripts = ['local.js','charts.js','icons.js','exif-gps.js', 'vault.js', 'inbox.js', 'device.js', 'app.js'].map(s => './' + s + '?v=' + BUILD);
-const local = ['./styles.css?v=JPM12a', './manage.html', './index.html', './manifest.json', './japan-geo.js', ...scripts,
+const scripts = ['local.js','charts.js','icons.js','exif-gps.js', 'vault.js', 'inbox.js', 'device.js', 'archive.js', 'smart.js', 'app.js'].map(s => './' + s + '?v=' + BUILD);
+const local = ['./styles.css?v=JPM13a', './manage.html', './index.html', './manifest.json', './japan-geo.js', ...scripts, ...["./areas13-0.json", "./areas13-1.json", "./areas13-2.json", "./areas13-3.json", "./areas13-4.json", "./areas13-5.json", "./areas13-6.json", "./areas13-7.json"],
   './data.enc.json', './icons/icon-192.png', './icons/icon-512.png'];
 const members = new Set(local.map(here));
 

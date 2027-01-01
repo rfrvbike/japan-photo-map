@@ -1,4 +1,4 @@
-// JPM12a
+// JPM13a
 (function () {
   const byId = id => document.getElementById(id);
   let deferredInstallPrompt = null;
@@ -294,7 +294,7 @@
       let busy = false;
       let photoToken = 0, batchToken = 0, photoPending = false, batchPending = false;
       let photoShare = null, batchShare = null;
-      activeJobs=()=>busy || photoPending || batchPending;
+      activeJobs=()=>busy || photoPending || batchPending || SmartImport.active();
 
       // Keep drafts separate from the active view until the transaction completes.
       async function transact(action) {
@@ -927,6 +927,7 @@
               </div>
             </div>
 
+            <button type="button" data-smart-import class="smart-launch">一括取込・フォルダ連携</button>
             <p class="record-counts" data-record-counts>${recordCounts(visiblePhotos)}</p>
             ${state.photos.some(p=>canLink(p,st.pref))?`
               <div class="pv-tools"><button type="button" data-link-setup>地名に写真をつなぐ</button></div>
@@ -1041,10 +1042,11 @@
       }
       function recordCounts(list){
         const saved=pictures(list).length;
-        const linked=list.filter(p=>!p.thumb && individualLink(p)).length;
-        return '表示中　保存写真 '+saved+'枚 ・ リンクのみ '+linked+'件 ・ 写真未登録 '+(list.length-saved-linked)+'件';
+        const linked=list.filter(p=>!cover(p) && individualLink(p)).length;
+        return '表示中　保存写真 '+saved+'枚 ・ リンクのみ '+linked+'件 ・ 写真未登録 '+(list.filter(x=>!cover(x)).length-linked)+'件';
       }
       function renderPhotoRow(p, showPrefBadge = false) {
+        const savedFrames=(p.frames?.length||0)+(p.thumb?1:0);p={...p,thumb:cover(p)};
         const id=escapeHtml(p.id), url=individualLink(p);
         const link=url ? 'href="'+escapeHtml(url.href)+'"' : '';
         const direct=!p.thumb && !!link;
@@ -1053,7 +1055,7 @@
           p.thumb ? 'type="button" data-preview-photo="'+id+'" data-preview-scope="'+(showPrefBadge?'unknown':'pref')+'"' :
           'type="button" data-attach-photo="'+id+'"';
         const label=direct ? (url.hostname==='photos.google.com'?'Googleフォトで開く ↗':'外部リンクを開く ↗') :
-          p.thumb ? (showPrefBadge?'写真を見る':'写真を見る ・ 同じ都道府県の保存分') : '写真を選ぶ';
+          p.thumb ? (p.frames?.length?'写真を見る（'+savedFrames+'枚）':showPrefBadge?'写真を見る':'写真を見る ・ 同じ都道府県の保存分') : '写真を選ぶ';
         return `
           <div class="record-row flex items-center gap-2.5 px-3 py-2.5 hover:bg-slate-50/90 transition group">
             <${direct?'a':'button'} ${action} class="flex items-center gap-2.5 flex-1 min-w-0 text-left">
@@ -1415,17 +1417,20 @@
 
       const viewer=byId('preview-modal');
       let gesture=null;
-      const pictures=list=>list.filter(p=>p.thumb);
+      const cover=p=>p?.thumb || p?.frames?.[0]?.thumb;
+      const pictures=list=>list.flatMap(({frames,...p})=>[
+        ...(p.thumb?[p]:[]), ...(frames||[]).map(f=>({...p,...f}))
+      ]);
       function openFromPlace(target){
-        const list=state.photos.filter(p=>p.pref===target.pref && p.thumb)
+        const list=pictures(state.photos.filter(p=>p.pref===target.pref))
           .sort((a,b)=>((b.date||'')+(b.timeStr||'')).localeCompare((a.date||'')+(a.timeStr||'')));
         openAlbumViewer(list,list.findIndex(p=>p.id===target.id));
       }
       function openAlbumViewer(list,startIndex=0) {
         const selected=list[startIndex];
-        if(!selected?.thumb)return;
+        if(!cover(selected))return;
         state.viewerList=pictures(list);
-        state.viewerIndex=state.viewerList.findIndex(x=>x.id===selected.id);
+        state.viewerIndex=state.viewerList.findIndex(x=>x.id===selected.id && (!selected.hash || x.hash===selected.hash));
         if(!viewer.open){
           viewer.classList.remove('hidden');
           viewer.showModal();
@@ -1464,6 +1469,7 @@
         ext.removeAttribute('href');
         const original=individualLink(p);
         if(original){
+          ext.textContent=p.hash?'記録のリンク ↗':'元の写真 ↗';
           ext.href=original.href;
           ext.hidden=false;
         }
@@ -1662,7 +1668,7 @@
         const current = state.viewerList[state.viewerIndex];
         if (!current) return;
         closePreviewModal();
-        openPhotoModal({ photo: current });
+        openPhotoModal({ photo: state.photos.find(x=>x.id===current.id) });
       });
 
       document.getElementById('preview-modal').addEventListener('click', (e) => {
@@ -1781,7 +1787,7 @@
 
       byId('modal-delete').addEventListener('click', () => transact(async () => {
         const id = byId('field-id').value;
-        if (!id || !confirm('この記録を一覧から外しますか？ 変更前の履歴は残ります。')) return;
+        if (!id || !confirm('この記録と関連写真を一覧から外しますか？ 変更前の履歴は残ります。')) return;
         const next = vault.data;
         next.photos = next.photos.filter(p => p.id !== id);
         await persist(next, '記録を一覧から外しました', closePhotoModal);
@@ -1862,7 +1868,7 @@
           const scope = previewBtn.dataset.previewScope || 'pref';
           if(scope==='pref'){
             const target=state.photos.find(p=>p.id===previewBtn.dataset.previewPhoto);
-            if(target?.thumb)openFromPlace(target);
+            if(cover(target))openFromPlace(target);
             return;
           }
           const list = getCurrentAlbumList(scope);
@@ -1954,7 +1960,7 @@
       let batchImportItems = [];
       let galleryPref='',focusRecord=null;
       let linkOnly=false;
-      const canLink=(p,pref)=>!!p && !!p.id && p.pref===pref && !p.thumb && !!individualLink(p);
+      const canLink=(p,pref)=>!!p && !!p.id && p.pref===pref && !cover(p) && !!individualLink(p);
       function clearApproval(it){
         it.approved=it.accepted=it.prefOK='';
       }
@@ -1969,7 +1975,7 @@
         for(const it of batchImportItems){
           const same=p=>p.date===it.originalDate && p.timeStr===it.timeStr;
           const hits=it.checked && it.originalDate && it.timeStr ? state.photos.filter(same) : [];
-          const only=hits.length===1 && !hits[0].thumb &&
+          const only=hits.length===1 && !cover(hits[0]) &&
             chosen.filter(o=>o.originalDate===it.originalDate && o.timeStr===it.timeStr).length===1;
           const hint=only && (!linkOnly || canLink(hits[0],galleryPref)) && (!it.gpsPref || hits[0].pref===it.gpsPref) ? hits[0].id : '';
           if(hint!==it.suggested)clearApproval(it);
@@ -1980,7 +1986,7 @@
         (it.originalDate && it.originalDate!==p.date) || (it.timeStr && it.timeStr!==p.timeStr));
       const locationLabel=p=>[p.pref,p.city,p.spot||p.rawLoc,p.date,p.timeStr].filter(Boolean).join(' ');
       function matchOptions(it,idx){
-        const choices=state.photos.filter(p=>linkOnly?canLink(p,galleryPref):!p.thumb);
+        const choices=state.photos.filter(p=>linkOnly?canLink(p,galleryPref):!cover(p));
         const picked=choices.find(p=>p.id===it.target);
         const suggestion=choices.find(p=>p.id===it.suggested);
         const rank=p=>p===suggestion?0:p.id===focusRecord?1:p.pref===it.pref?2:3;
@@ -2059,7 +2065,7 @@
         }
         if(chosen.reduce((size,it)=>size+it.thumb.length,0)>20000000)
           throw Error('選んだ画像の容量が大きいため、枚数を減らして分けて保存してください。');
-        const ids=[],seen=new Set(next.photos.filter(p=>p.thumb).map(p=>p.thumb));
+        const ids=[],seen=new Set(pictures(next.photos).map(p=>p.thumb));
         let duplicates=0;
         for(const it of chosen){
           if(!it.thumb)throw Error('画像を読み込めません。選択し直してください。');
@@ -2067,7 +2073,7 @@
           seen.add(it.thumb);
           if(it.target){
             const old=next.photos.find(p=>p.id===it.target);
-            if(!old || old.thumb)
+            if(!old || cover(old))
               throw Error('同じ記録への重複や画像の上書きはできません。保存先を確認してください。');
             const key=recordKey(old);
             if(it.approved!==key || (conflict(it,old) && it.accepted!==key)){
@@ -2114,6 +2120,7 @@
         galleryPref=options.gallery||'';
         linkOnly=!!(galleryPref && options.linkOnly && !batchShare);
         focusRecord=options.focusId||null;
+        byId('smart-batch').hidden=!!(batchShare||galleryPref);
         byId('batch-import-save').textContent=galleryPref?'保存して見る':'ボックスにまとめて追加';
         byId('batch-import-status').classList.add('hidden');
         byId('batch-file-input').disabled = !!batchShare;
@@ -2541,7 +2548,31 @@
       lockScreen.classList.add('hidden');
       document.body.classList.remove('locked');
       initMap();
-      transact(() => pendingShares(true));
+      SmartImport.bind({
+        toast:showToast,prefs:ALL_PREFECTURES, records:()=>state.photos, selected:()=>state.selectedPref,
+        ready:()=>!busy && !photoPending && !batchPending && !batchShare && BrowserLogin.live(),
+        closeBatch:closeBatchImportModal, resize:resizeImageToDataUrl,
+        save:(groups,done)=>transact(async()=>{
+          const next=vault.data;
+          for(const g of groups){
+            let p=next.photos.find(x=>x.id===g.id);
+            if(!p){
+              if(!g.fresh)throw Error('記録が変更されました。再確認してください。');
+              p={id:g.id,pref:g.pref,city:g.city,spot:g.city||g.pref,date:g.date,timeStr:g.frames[0].timeStr,
+                memo:'',url:'',thumb:'',rawLoc:''};
+              next.photos.push(p);
+            }else if(g.fresh || p.pref!==g.pref || p.date!==g.date || p.city!==g.city)throw Error('保存先を再確認してください。');
+            (p.frames??=[]).push(...g.frames);
+          }
+          await persist(next,'写真を保存しました',()=>{
+            done();
+            state.selectedPref=groups[0].pref;
+            state.selectedDateFilter=null;
+            openFromPlace(state.photos.find(p=>p.id===groups[0].id));
+          });
+        })
+      });
+      transact(() => pendingShares(true)).then(()=>SmartImport.resume());
     
   }
 

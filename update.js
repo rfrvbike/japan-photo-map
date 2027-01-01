@@ -1,7 +1,7 @@
-// JPM12a
+// JPM13a
 (()=>{
   'use strict';
-  const target='JPM12a', sw=navigator.serviceWorker;
+  const target='JPM13a', sw=navigator.serviceWorker;
   const line=document.getElementById('progress'),retry=document.getElementById('retry');
   let finished=false, probe=0,registered=false;
   retry.onclick=()=>location.reload();

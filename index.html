@@ -15,9 +15,9 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
-  <link rel="stylesheet" href="./styles.css?v=JPM12a" />
-  <script src="./charts.js?v=JPM12a"></script>
-  <script src="./icons.js?v=JPM12a"></script>
+  <link rel="stylesheet" href="./styles.css?v=JPM13a" />
+  <script src="./charts.js?v=JPM13a"></script>
+  <script src="./icons.js?v=JPM13a"></script>
   <style>
     :root {
       font-family: 'Inter', 'Noto Sans JP', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -124,7 +124,7 @@
   }
   </style>
 </head>
-<body data-version="JPM12a" class="locked min-h-screen flex flex-col bg-slate-50 text-slate-900">
+<body data-version="JPM13a" class="locked min-h-screen flex flex-col bg-slate-50 text-slate-900">
   <!-- Compact Single-Row Sticky Top Navigation -->
   <header class="bg-white/95 backdrop-blur-sm border-b border-slate-200 sticky top-0 z-30">
     <div class="max-w-7xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2 sm:gap-4">
@@ -486,6 +486,7 @@
           <input id="batch-file-input" type="file" accept="image/*" multiple class="hidden" />
         </label>
 
+        <button type="button" data-smart-import id="smart-batch" class="smart-launch">一括取込・フォルダ連携</button>
         <div id="batch-import-status" class="hidden text-xs font-medium text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-xl px-3.5 py-2.5 flex items-center gap-2"></div>
         <button id="link-apply" type="button" hidden class="rounded-xl bg-indigo-100 text-indigo-800 w-full text-sm p-3"></button>
         <button id="gallery-apply" type="button" hidden data-apply-pref class="rounded-xl bg-indigo-100 text-indigo-800 w-full text-sm p-3"></button>
@@ -585,7 +586,7 @@
         </label>
         <p id="device-note" class="text-xs text-slate-600" aria-live="polite">端末認証の対応状況を確認中です。</p>
         <details class="text-xs leading-relaxed text-slate-500">
-          <summary>保存と復旧について ・ JPM12a</summary>
+          <summary>保存と復旧について ・ JPM13a</summary>
           <p>合言葉は復旧用に別途保管してください。サイトデータを消さないでください。ログアウトは右上のメニューから行えます。旧版で作った暗号化されていない閲覧用コピーや未登録の一時ファイルは削除せず端末に残します。</p>
           <p><span id="data-status">初期ファイル読込中</span>・<span id="worker-version" aria-live="polite">更新を確認中</span></p>
         </details>
@@ -608,14 +609,50 @@
     <button id="device-skip" type="button" class="w-full py-2 mt-2 text-sm">設定せずに開く</button>
   </dialog>
   <script src="./japan-geo.js"></script>
-  <script src="./local.js?v=JPM12a"></script>
-  <script src="./exif-gps.js?v=JPM12a"></script>
-  <script src="./vault.js?v=JPM12a"></script>
-  <script src="./inbox.js?v=JPM12a"></script>
-  <script src="./device.js?v=JPM12a"></script>
+  <script src="./local.js?v=JPM13a"></script>
+  <script src="./exif-gps.js?v=JPM13a"></script>
+  <script src="./vault.js?v=JPM13a"></script>
+  <script src="./inbox.js?v=JPM13a"></script>
+  <script src="./device.js?v=JPM13a"></script>
   <button type="button" id="update-action" hidden style="position:fixed;bottom:85px;right:16px;z-index:101;background:#4338ca;color:white;border-radius:14px;padding:12px 18px">準備済みの版を開く</button>
   <div id="update-notice" role="status" hidden style="position:fixed;top:8px;left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;padding:9px 14px;background:#172554;color:white;border-radius:12px;font:13px/1.5 sans-serif;z-index:102;pointer-events:none"></div>
-  <script src="./app.js?v=JPM12a"></script>
+  <dialog id="smart-dialog" aria-labelledby="smart-heading">
+    <header><h2 id="smart-heading">写真を一括取込</h2><button type="button" id="smart-close">閉じる</button></header>
+    <section>
+      <p>最初は Google Takeout で書き出した Google フォトの ZIP を選択。複数まとめて、解凍せずに読み込めます。</p>
+      <form id="smart-options">
+        <fieldset>
+          <legend>位置情報がない写真</legend>
+          <select id="smart-pref" aria-label="位置情報がない写真の保存先"><option value="">保留する</option></select>
+          <p>県を指定すると、その県内で撮影日時が一致する記録を提案します。GPSのない既存記録への追加は初期選択されません。複数の県が混ざる場合は保留してください。</p>
+          <label class="pick">Takeout の ZIP を選ぶ<input id="smart-zip" aria-label="Takeout の ZIP を選ぶ" type="file" accept=".zip,application/zip" multiple></label>
+          <details id="smart-folder-options">
+            <summary>スマホのフォルダから読み込む</summary>
+            <p>写真が入った Camera などを指定。下の階層も読み取ります。元のファイルは変更しません。</p>
+            <div id="smart-native">
+              <label><input type="checkbox" id="smart-remember"> 連携を記憶し、起動時に新着を調べる</label>
+              <p>フォルダへのアクセス情報と照合用のハッシュ・読込位置は暗号化せずにこのブラウザに保存します。同じサイトの他ページからも利用できるため、自分専用の端末でのみ使用してください。ログアウトで連携を外します。再許可が必要になる場合があります。8 GiB・500枚・約20 MBのいずれかで区切った場合は次回に続きから調べます。未保存の写真は一巡後に再び候補になります。ファイル名・サイズ・更新時刻を全て維持した差し替えは「連携先を再確認」で再読込してください。</p>
+              <button id="smart-link" type="button">フォルダを選択（読み取り専用）</button>
+            </div>
+            <p id="smart-fallback">継続連携が使えないときは毎回フォルダを指定してください。選べない場合は ZIP をご利用ください。</p>
+            <label class="pick">今回だけフォルダを選ぶ<input type="file" id="smart-folder" aria-label="今回だけフォルダを選ぶ" webkitdirectory multiple></label>
+          </details>
+          <div id="smart-linked" hidden><button type="button" id="smart-retry">連携先を再確認</button> <button type="button" id="smart-forget">連携を解除</button></div>
+        </fieldset>
+      </form>
+      <p id="smart-status" role="status"></p>
+      <p id="smart-note">JPEG・PNG・WebP 対応。撮影日は日本時間。時差のないEXIFは日本の現地時刻として扱います。写真や撮影情報の外部送信はありません。位置は推定のため境界付近に誤差があります。保存先を確認し、対象外のチェックを外してください。暗号化した縮小版をこのブラウザに保存します。</p>
+      <div id="smart-list"></div>
+      <details><summary>取込の上限と地図の出典</summary>
+        <p>1回の対象はファイル2万件まで、写真1枚32 MiB・6400万画素まで。読込合計8 GiB、新規500枚・縮小後約20 MBまで。一括取込の保存上限は合計5,000枚・約40 MB（文字列換算）。容量には履歴保存分も必要です。端末内の原本と暗号化バックアップを別に保管してください。</p>
+        <p>国土交通省「国土数値情報（行政区域データ、2025年）」を簡略化・加工。CC BY 4.0。測量法に基づく国土地理院長承認（複製）R 6JHf 503。詳細は licenses.txt に記載。</p>
+      </details>
+    </section>
+    <footer><button type="button" id="smart-save" disabled>保存して見る</button></footer>
+  </dialog>
+  <script src="./archive.js?v=JPM13a"></script>
+  <script src="./smart.js?v=JPM13a"></script>
+  <script src="./app.js?v=JPM13a"></script>
 </body>
 </html>
 

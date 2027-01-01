@@ -1,4 +1,4 @@
-// JPM12a
+// JPM13a
 (() => {
   'use strict';
   const id=name=>document.getElementById(name);
@@ -24,6 +24,7 @@
       document.documentElement.style.display='none';
       try{
         await PhotoVault.signOut();
+        await window.SmartImport?.forget();
       }catch{
         const text=document.createElement('p'),button=document.createElement('button');
         text.textContent='ログアウトを完了できませんでした。次回も認証なしで開く可能性があります。サイトデータは消さずに再試行してください。';
